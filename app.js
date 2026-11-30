@@ -115,7 +115,7 @@ const STORAGE_RECORDS = 'kwh_simple_photo_records_v1';
 const STORAGE_METER = 'kwh_simple_meter_v1';
 const STORAGE_WEBHOOK = 'kwh_simple_webhook_v2';
 const DEFAULT_METER = 'M01';
-const DEFAULT_ENDPOINT_URL = 'https://script.google.com/macros/s/AKfycby47mX3iQc1R6KrhQojWZhV5oLdLwL/exec';
+const DEFAULT_ENDPOINT_URL = '';
 const METER_MAX = 999999999.99;
 const READING_RE = /^\d{9}\.\d{2}$/;
 const CONF_MIN = 15;
@@ -171,6 +171,12 @@ function showToast(msg, icon = '✅') {
 
 async function checkWebhookHealth(silent = false) {
   const url = getActiveWebhookUrl();
+  if (!url) {
+    webhookStatusBadge.textContent = 'ยังไม่ได้ตั้งค่าลิงก์';
+    webhookStatusBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600';
+    if (!silent) showToast('วางลิงก์ที่ผู้ดูแลให้ก่อน', '⚠️');
+    return false;
+  }
   webhookStatusBadge.textContent = 'กำลังตรวจสอบ...';
   webhookStatusBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800';
   try {
@@ -235,10 +241,20 @@ function updateFileNamePreview() {
 }
 
 function toNum(v) {
-  const s = String(v || '').replace(/,/g, '').trim();
+  const s = String(v ?? '').replace(/,/g, '').trim();
   if (!s || !/^\d+(\.\d+)?$/.test(s)) return null;
   const n = parseFloat(s);
   return Number.isFinite(n) ? n : null;
+}
+
+function isSameReading(aStr, bStr) {
+  const a = String(aStr ?? '').trim();
+  const b = String(bStr ?? '').trim();
+  if (!a || !b) return false;
+  const na = toNum(a);
+  const nb = toNum(b);
+  if (na !== null && nb !== null) return Math.abs(na - nb) < 0.0001;
+  return a === b;
 }
 
 function deltaOf(prev, cur) {
@@ -253,6 +269,9 @@ function deltaOf(prev, cur) {
 function evaluateDataQuality(meter, v1Str, v2Str) {
   const v1 = v1Str.trim();
   const v2 = v2Str.trim();
+  const gt1 = gtSlot1.value.trim();
+  const gt2 = gtSlot2.value.trim();
+
   if (!v1 && !v2) {
     return { status: 'ค่าว่าง', level: 'warn', delta1: null };
   }
@@ -261,6 +280,10 @@ function evaluateDataQuality(meter, v1Str, v2Str) {
   const n2 = v2 ? toNum(v2) : null;
   if ((v1 && n1 === null) || (v2 && n2 === null)) {
     return { status: 'รูปแบบตัวเลขผิดปกติ', level: 'error', delta1: null };
+  }
+
+  if (gt1 && isSameReading(v1, gt1) && (!gt2 || isSameReading(v2, gt2))) {
+    return { status: 'ปกติ (ตรงสมุดจด)', level: 'ok', delta1: null };
   }
 
   const prevRec = records.find(r => (r.meter || DEFAULT_METER) === meter && toNum(r.value1) !== null);
@@ -353,6 +376,8 @@ function checkManualEdit(slot) {
 
 valueSlot1.addEventListener('input', () => checkManualEdit(1));
 valueSlot2.addEventListener('input', () => checkManualEdit(2));
+gtSlot1.addEventListener('input', refreshLiveQuality);
+gtSlot2.addEventListener('input', refreshLiveQuality);
 selectSlot1Btn.addEventListener('click', () => selectSlot(1));
 selectSlot2Btn.addEventListener('click', () => selectSlot(2));
 
@@ -744,33 +769,74 @@ async function sendToSheet(item, photoBase64) {
   const url = getActiveWebhookUrl();
   if (!url) return false;
   try {
-    await fetch(url, {
+    const res = await fetch(url, {
       method: 'POST',
-      mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(buildSheetPayload(item, photoBase64))
     });
-    remoteRowsCache = null;
-    return true;
+    const data = await res.json();
+    if (data && data.status === 'ok') {
+      remoteRowsCache = null;
+      return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function sendReview(item) {
+  const url = getActiveWebhookUrl();
+  if (!url) return false;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'review',
+        rowId: String(item.id),
+        value1: item.value1,
+        qualityStatus: item.qualityStatus
+      })
+    });
+    const data = await res.json();
+    if (data && data.status === 'ok') {
+      remoteRowsCache = null;
+      return true;
+    }
+    return false;
   } catch (_) {
     return false;
   }
 }
 
 async function retryUnsynced(showAlert = false) {
-  const pending = records.filter(r => r.synced === false);
-  if (!pending.length) {
+  const pendingNew = records.filter(r => r.synced === false);
+  const pendingReviews = records.filter(r => r.reviewPending === true && r.synced !== false);
+
+  if (!pendingNew.length && !pendingReviews.length) {
     if (showAlert) showToast('ไม่มีรายการค้างส่ง', '✅');
     return;
   }
-  for (const r of pending) {
+
+  for (const r of pendingNew) {
     const b64 = r.photoPreview ? stripDataUrlPrefix(r.photoPreview) : '';
     r.synced = await sendToSheet(r, b64);
+    if (r.synced && r.reviewPending) {
+      const okRev = await sendReview(r);
+      if (okRev) r.reviewPending = false;
+    }
   }
+
+  for (const r of pendingReviews) {
+    const okRev = await sendReview(r);
+    if (okRev) r.reviewPending = false;
+  }
+
   saveRecordsLocal();
   renderList();
   await checkWebhookHealth(true);
-  if (showAlert) showToast(`ส่งรายการค้างแล้ว (${pending.length} รายการ)`, '✅');
+  if (showAlert) showToast(`ซิงก์รายการค้างเรียบร้อย (${pendingNew.length + pendingReviews.length} รายการ)`, '✅');
 }
 
 retrySyncBtn.addEventListener('click', () => retryUnsynced(true));
@@ -798,21 +864,25 @@ saveBtn.addEventListener('click', async () => {
     return;
   }
 
-  // เก็บผลเทียบ OCR ดิบกับสมุดจดเพื่อคำนวณ CER และ Exact Match
   const ocrRaw1 = state.lastOcrValue[1] || '';
   const ocrRaw2 = state.lastOcrValue[2] || '';
   const cmp1 = (ocrRaw1 && gt1) ? compareToTruth(ocrRaw1, gt1) : { exact: '', errors: '', cer: '' };
   const cmp2 = (ocrRaw2 && gt2) ? compareToTruth(ocrRaw2, gt2) : { exact: '', errors: '', cer: '' };
 
-  // ตรวจความถูกต้องของค่าที่บันทึกจริง (v1, v2) เทียบกับสมุดจด (เฉพาะช่องที่กรอกค่าครบคู่)
-  const finalMismatch1 = Boolean(v1 && gt1 && v1 !== gt1);
-  const finalMismatch2 = Boolean(v2 && gt2 && v2 !== gt2);
+  const hasGt1 = Boolean(gt1);
+  const hasGt2 = Boolean(gt2);
+  const sameV1 = hasGt1 && isSameReading(v1, gt1);
+  const sameV2 = !hasGt2 || (Boolean(v2) && isSameReading(v2, gt2));
+  const isConfirmedByBook = hasGt1 && sameV1 && sameV2;
+
+  const finalMismatch1 = Boolean(v1 && gt1 && !isSameReading(v1, gt1));
+  const finalMismatch2 = Boolean(v2 && gt2 && !isSameReading(v2, gt2));
 
   let qStatus = 'ปกติ (ผ่านเกณฑ์)';
-  if (qc.status === 'flag' && qc.reason.includes('ค่าลดลง')) {
-    qStatus = `ผิดปกติ: ${qc.reason}`;
+  if (isConfirmedByBook) {
+    qStatus = 'ปกติ (ตรงสมุดจด)';
   } else if (finalMismatch1 || finalMismatch2) {
-    qStatus = 'ผิดปกติ: ค่าที่บันทึกไม่ตรงสมุดจด';
+    qStatus = 'ตรวจต่อ: ค่าที่บันทึกไม่ตรงสมุดจด';
   } else if (qc.status === 'flag') {
     qStatus = `ตรวจต่อ: ${qc.reason}`;
   }
@@ -843,7 +913,8 @@ saveBtn.addEventListener('click', async () => {
     exactMatch2: cmp2.exact,
     charErrors2: cmp2.errors,
     cer2: cmp2.cer,
-    synced: false
+    synced: false,
+    reviewPending: false
   };
 
   records.unshift(item);
@@ -865,6 +936,37 @@ saveBtn.addEventListener('click', async () => {
     item.synced ? '✅' : '⚠️'
   );
 });
+
+async function markReviewed(id) {
+  const r = records.find(x => x.id === id);
+  if (!r) return;
+  const ans = prompt(`ค่าที่เห็นจากรูปจริง T1 (เว้นว่าง = ยืนยันค่าเดิม ${r.value1}):`, '');
+  if (ans === null) return;
+  const corrected = ans.trim();
+  if (corrected && !READING_RE.test(corrected)) {
+    showToast('รูปแบบต้องเป็น 9 หลัก จุด 2 หลัก', '⚠️');
+    return;
+  }
+  if (corrected) r.value1 = corrected;
+  r.qualityStatus = corrected ? 'ตรวจแล้ว (แก้ค่า)' : 'ตรวจแล้ว (ยืนยันค่า)';
+  r.reviewedAt = new Date().toISOString();
+  r.reviewPending = true;
+  saveRecordsLocal();
+  renderList();
+  remoteRowsCache = null;
+
+  const ok = await sendReview(r);
+  if (ok) {
+    r.reviewPending = false;
+    saveRecordsLocal();
+    renderList();
+  }
+  showToast(
+    ok ? 'บันทึกการตรวจลงชีตแล้ว' : 'บันทึกในเครื่องแล้ว กดซิงก์ซ้ำได้ภายหลัง',
+    ok ? '✅' : '⚠️'
+  );
+}
+window.markReviewed = markReviewed;
 
 function removeItem(id) {
   records = records.filter(r => r.id !== id);
@@ -896,11 +998,17 @@ function renderList() {
     const qStatus = r.qualityStatus || 'ปกติ (ผ่านเกณฑ์)';
     const qBadgeCls = qStatus.includes('ผิดปกติ')
       ? 'bg-rose-100 text-rose-700'
-      : (qStatus.includes('ตรวจต่อ') ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
+      : (qStatus.includes('ตรวจต่อ') ? 'bg-amber-100 text-amber-800'
+        : (qStatus.startsWith('ตรวจแล้ว') ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'));
 
-    const syncTag = r.synced
+    const isSyncedAll = r.synced && !r.reviewPending;
+    const syncTag = isSyncedAll
       ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 font-semibold">ซิงก์แล้ว</span>`
       : `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">รอซิงก์</span>`;
+
+    const reviewBtn = qStatus.includes('ตรวจต่อ')
+      ? `<button type="button" onclick="markReviewed(${r.id})" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold">ตรวจแล้ว</button>`
+      : '';
 
     li.innerHTML = `
       <div class="flex items-start gap-2.5 min-w-0">
@@ -913,6 +1021,7 @@ function renderList() {
             <span class="px-1.5 py-0.5 rounded ${r.editStatus === 'ไม่แก้' ? 'bg-slate-200 text-slate-600' : 'bg-amber-100 text-amber-800'}">${r.editStatus}</span>
             <span class="px-1.5 py-0.5 rounded font-semibold ${qBadgeCls}">${qStatus}</span>
             ${syncTag}
+            ${reviewBtn}
           </div>
           <div class="text-xs sm:text-sm font-bold font-mono flex flex-wrap gap-x-3">
             <span>ค่าที่ 1: <span class="text-emerald-700">${r.value1 || '-'}</span></span>
@@ -1077,6 +1186,28 @@ async function loadDashboardRows(force = false) {
           photoUrl: driveUrl || localMap[k] || ''
         };
       });
+
+      const remoteKeys = new Set(remoteRowsCache.map(x => `${x.date}|${x.time}|${x.meter}`));
+      const pendingLocal = records
+        .filter(r => r.synced === false && !remoteKeys.has(`${r.date}|${r.time}|${r.meter || DEFAULT_METER}`))
+        .map(r => ({
+          date: r.date,
+          time: r.time,
+          meter: r.meter || DEFAULT_METER,
+          value1: r.value1 || '',
+          value2: r.value2 || '',
+          editStatus: r.editStatus || 'ไม่แก้',
+          qualityStatus: r.qualityStatus || 'ปกติ',
+          groundTruth1: r.groundTruth1 || '',
+          groundTruth2: r.groundTruth2 || '',
+          exactMatch1: r.exactMatch1 || '',
+          cer1: r.cer1 ?? '',
+          exactMatch2: r.exactMatch2 || '',
+          cer2: r.cer2 ?? '',
+          photoUrl: r.photoPreview || ''
+        }));
+      remoteRowsCache = [...remoteRowsCache, ...pendingLocal];
+
       dashSourceLabel.textContent = `อัปเดตแล้วจาก ${data.sheet || 'kWh_Records_v2'} (${remoteRowsCache.length} รายการ)`;
       return remoteRowsCache;
     }
@@ -1150,7 +1281,6 @@ async function renderDashboard(force = false) {
   const uniqueDates = new Set(filtered.map(r => r.date).filter(Boolean));
   const avgPerDay = uniqueDates.size > 0 ? sumD1 / uniqueDates.size : 0;
 
-  // คำนวณความแม่นยำเทียบ Ground Truth (Exact Match & CER)
   let gtSamples = 0;
   let gtExactCount = 0;
   const cerValues = [];
@@ -1159,11 +1289,11 @@ async function renderDashboard(force = false) {
   let editedCount = 0;
   let alertCount = 0;
   let cleanNormalCount = 0;
+  let reviewCount = 0;
   const alerts = [];
 
   const evaluated = filtered.map(r => {
     const em1 = String(r.exactMatch1 || '').trim().toUpperCase();
-    const em2 = String(r.exactMatch2 || '').trim().toUpperCase();
     if (em1 === 'TRUE' || em1 === 'FALSE') {
       gtSamples += 1;
       if (em1 === 'TRUE') gtExactCount += 1;
@@ -1179,41 +1309,49 @@ async function renderDashboard(force = false) {
     const v2Trim = String(r.value2 || '').trim();
     const gt1Trim = String(r.groundTruth1 || '').trim();
     const gt2Trim = String(r.groundTruth2 || '').trim();
+    const qRaw = String(r.qualityStatus || '');
 
-    const reasons = [];
-    if (v1Trim && r.n1 === null) reasons.push('รูปแบบตัวเลขผิดปกติ');
-    if (r.delta1 !== null && r.delta1 < 0) reasons.push(`Monotonicity Alert (${r.delta1})`);
-    if (r.delta1 !== null && positiveDeltas1.length >= SQC_MIN_SAMPLES && sdD1 > 0 && r.delta1 > upperBound) {
-      reasons.push(`Spike Alert (> +2SD: ${r.delta1})`);
+    // เทียบเชิงตัวเลข (isSameReading) เพื่อไม่ให้ติดปัญหา Sheets ตัดศูนย์หน้า/หลัง
+    const sameV1 = Boolean(v1Trim && gt1Trim && isSameReading(v1Trim, gt1Trim));
+    const sameV2 = !gt2Trim || (Boolean(v2Trim) && isSameReading(v2Trim, gt2Trim));
+    const isConfirmedByBook = Boolean(v1Trim && gt1Trim && sameV1 && sameV2);
+    const isReviewed = qRaw.startsWith('ตรวจแล้ว') || qRaw.includes('ตรงสมุดจด') || isConfirmedByBook;
+
+    const alertReasons = [];
+    if (v1Trim && r.n1 === null) alertReasons.push('รูปแบบตัวเลขผิดปกติ');
+    if (!isReviewed && r.delta1 !== null && positiveDeltas1.length >= SQC_MIN_SAMPLES && sdD1 > 0 && r.delta1 > upperBound) {
+      alertReasons.push(`Spike Alert (> +2SD: ${r.delta1})`);
     }
 
-    // แจ้งเตือนเฉพาะกรณีที่มีคำว่า "ผิดปกติ" จริง (ไม่เหมารวม "ตรวจต่อ" จากความมั่นใจ OCR ต่ำ)
-    if (r.qualityStatus && r.qualityStatus.includes('ผิดปกติ')) {
-      const cleanReason = r.qualityStatus.replace(/^ผิดปกติ:\s*/, '');
-      // ถ้าเป็นเรื่องไม่ตรงสมุดจด แต่ค่าที่บันทึกจริงตรงกับสมุดจดแล้ว ให้ข้ามการแจ้งเตือน
-      const isGtNote = cleanReason.includes('สมุดจด');
-      const hasActualGtMismatch = (v1Trim && gt1Trim && v1Trim !== gt1Trim) || (v2Trim && gt2Trim && v2Trim !== gt2Trim);
-      if (!isGtNote || hasActualGtMismatch) {
-        reasons.push(cleanReason);
+    const reviewReasons = [];
+    if (!isReviewed) {
+      if (r.delta1 !== null && r.delta1 < 0) reviewReasons.push(`ค่าลดลง (${r.delta1})`);
+      if ((v1Trim && gt1Trim && !isSameReading(v1Trim, gt1Trim)) || (v2Trim && gt2Trim && !isSameReading(v2Trim, gt2Trim))) {
+        reviewReasons.push('ไม่ตรงสมุดจด');
       }
+      if (qRaw.includes('ตรวจต่อ')) reviewReasons.push('ตรวจต่อ');
     }
 
-    // เช็กเทียบสมุดจดจากค่าที่บันทึกจริง (เฉพาะช่องที่มีค่าทั้งคู่)
-    if (((v1Trim && gt1Trim && v1Trim !== gt1Trim) || (v2Trim && gt2Trim && v2Trim !== gt2Trim)) &&
-        !reasons.some(x => x.includes('สมุดจด'))) {
-      reasons.push('ค่าที่บันทึกไม่ตรงสมุดจด');
-    }
-
-    let badgeText = (r.qualityStatus && !r.qualityStatus.includes('ตรวจต่อ') && !r.qualityStatus.includes('ผิดปกติ'))
-      ? r.qualityStatus
-      : 'ปกติ (ผ่านเกณฑ์)';
+    let badgeText = 'ปกติ (ผ่านเกณฑ์)';
     let badgeKind = 'ok';
 
-    if (reasons.length > 0) {
+    if (alertReasons.length > 0) {
       alertCount += 1;
-      badgeText = reasons.join(' • ');
+      badgeText = alertReasons.join(' • ');
       badgeKind = 'error';
       alerts.push({ ...r, alertText: badgeText });
+    } else if (reviewReasons.length > 0) {
+      reviewCount += 1;
+      badgeText = `รอตรวจ: ${reviewReasons.join(' • ')}`;
+      badgeKind = 'warn';
+    } else if (qRaw.startsWith('ตรวจแล้ว')) {
+      badgeText = qRaw;
+      badgeKind = 'reviewed';
+      cleanNormalCount += 1;
+    } else if (isConfirmedByBook) {
+      badgeText = 'ปกติ (ตรงสมุดจด)';
+      badgeKind = 'ok';
+      cleanNormalCount += 1;
     } else if (isEdited) {
       badgeText = 'แก้ไขด้วยมือ';
       badgeKind = 'warn';
@@ -1278,10 +1416,11 @@ async function renderDashboard(force = false) {
   } else {
     dashTableBody.innerHTML = tableRows.map(r => {
       const dStr = r.delta1 === null ? '-' : (r.delta1 >= 0 ? `+${r.delta1}` : `${r.delta1}`);
-      const dCls = r.delta1 === null ? 'text-slate-400' : (r.delta1 < 0 ? 'text-rose-600 font-bold' : 'text-emerald-700 font-bold');
+      const dCls = r.delta1 === null ? 'text-slate-400' : (r.delta1 < 0 ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold');
       const bCls = r.badgeKind === 'error'
         ? 'bg-rose-100 text-rose-700'
-        : (r.badgeKind === 'warn' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
+        : (r.badgeKind === 'warn' ? 'bg-amber-100 text-amber-800'
+          : (r.badgeKind === 'reviewed' ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'));
       const linkHtml = r.photoUrl
         ? `<a href="${r.photoUrl}" target="_blank" rel="noopener" class="text-emerald-700 underline font-semibold">ดูรูป</a>`
         : `<span class="text-slate-400">-</span>`;
@@ -1502,11 +1641,11 @@ async function renderDashboard(force = false) {
   renderChart('quality', 'qualityChartCanvas', {
     type: 'bar',
     data: {
-      labels: ['ผ่านเกณฑ์ (ไม่แก้)', 'แก้ไขด้วยมือ', 'ผิดปกติ (Alert)'],
+      labels: ['ผ่านเกณฑ์', 'แก้ไขด้วยมือ', 'รอตรวจ', 'ผิดปกติ (Alert)'],
       datasets: [{
         label: 'จำนวนรายการ',
-        data: [cleanNormalCount, editedCount, alertCount],
-        backgroundColor: ['#10b981', '#f59e0b', '#e11d48'],
+        data: [cleanNormalCount, editedCount, reviewCount, alertCount],
+        backgroundColor: ['#10b981', '#f59e0b', '#facc15', '#e11d48'],
         borderRadius: 8
       }]
     },
