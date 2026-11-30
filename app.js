@@ -36,10 +36,8 @@ const slot2EditTag = document.getElementById('slot2EditTag');
 const liveQualityBadge = document.getElementById('liveQualityBadge');
 const saveBtn = document.getElementById('saveBtn');
 const resetSlotsBtn = document.getElementById('resetSlotsBtn');
-
-const sheetWebhookUrl = document.getElementById('sheetWebhookUrl');
-const saveWebhookBtn = document.getElementById('saveWebhookBtn');
-const sheetStatusText = document.getElementById('sheetStatusText');
+const gtSlot1 = document.getElementById('gtSlot1');
+const gtSlot2 = document.getElementById('gtSlot2');
 
 const historyList = document.getElementById('historyList');
 const emptyState = document.getElementById('emptyState');
@@ -53,13 +51,28 @@ const scanView = document.getElementById('scanView');
 const dashView = document.getElementById('dashView');
 const dashSourceLabel = document.getElementById('dashSourceLabel');
 const dashMeterSelect = document.getElementById('dashMeterSelect');
+const dashDateFilter = document.getElementById('dashDateFilter');
+const clearDashDateBtn = document.getElementById('clearDashDateBtn');
 const refreshDashBtn = document.getElementById('refreshDashBtn');
-const statTotal = document.getElementById('statTotal');
-const statNoEdit = document.getElementById('statNoEdit');
-const statAvgDelta = document.getElementById('statAvgDelta');
-const statAnomaly = document.getElementById('statAnomaly');
+
+const kpiSumT1 = document.getElementById('kpiSumT1');
+const kpiSumT2 = document.getElementById('kpiSumT2');
+const kpiAvgT1 = document.getElementById('kpiAvgT1');
+const kpiSdT1 = document.getElementById('kpiSdT1');
+const kpiMaxT1 = document.getElementById('kpiMaxT1');
+const kpiMinT1 = document.getElementById('kpiMinT1');
+const kpiOcrAcc = document.getElementById('kpiOcrAcc');
+const kpiAnomalyCount = document.getElementById('kpiAnomalyCount');
+
+const sqcBoundBadge = document.getElementById('sqcBoundBadge');
+const sqcConfirmedCount = document.getElementById('sqcConfirmedCount');
+const sqcEditedCount = document.getElementById('sqcEditedCount');
+const sqcAlertCount = document.getElementById('sqcAlertCount');
+const anomalyLogBody = document.getElementById('anomalyLogBody');
+
 const trendDirectionBadge = document.getElementById('trendDirectionBadge');
 const dashTableBody = document.getElementById('dashTableBody');
+const auditCountLabel = document.getElementById('auditCountLabel');
 
 let mediaStream = null;
 let isCameraActive = false;
@@ -68,52 +81,38 @@ let isOcrReady = false;
 let isProcessingFrame = false;
 let scanTimer = null;
 let latestStillDataUrl = '';
-let deltaChart = null;
-let qualityChart = null;
 let remoteRowsCache = null;
+
+const charts = {
+  delta: null,
+  stacked: null,
+  dow: null,
+  hist: null,
+  quality: null
+};
 
 const state = {
   activeSlot: 1,
   requiredMatches: 2,
   stabilityBuffer: [],
   lastOcrValue: { 1: '', 2: '' },
-  wasManuallyEdited: { 1: false, 2: false }
+  wasManuallyEdited: { 1: false, 2: false },
+  lastConf: null
 };
 
 const STORAGE_RECORDS = 'kwh_simple_photo_records_v1';
-const STORAGE_WEBHOOK = 'kwh_simple_webhook_v1';
 const STORAGE_METER = 'kwh_simple_meter_v1';
-const DEFAULT_METER = 'SWG-F07-DPM75';
-const DEFAULT_WEBHOOK = 'https://script.google.com/macros/s/AKfycbxbNfCJa3FJqyGzxShfVD0kOQ8YXJC9A2eJinpYsQcW4dXHSzt84cGzR4HJzWYpnngWwA/exec';
+const DEFAULT_METER = 'M01';
+const ENDPOINT_URL = 'https://script.google.com/macros/s/AKfycbxbNfCJa3FJqyGzxShfVD0kOQ8YXJC9A2eJinpYsQcW4dXHSzt84cGzR4HJzWYpnngWwA/exec';
+const METER_MAX = 999999999.99;
+const READING_RE = /^\d{9}\.\d{2}$/;
+const CONF_MIN = 80; // ปรับได้หลังทดลองกับภาพจริง
 
 let records = [];
 try {
   const raw = JSON.parse(localStorage.getItem(STORAGE_RECORDS) || '[]');
   if (Array.isArray(raw)) records = raw;
 } catch (_) {}
-
-function getActiveWebhookUrl() {
-  const stored = (localStorage.getItem(STORAGE_WEBHOOK) || '').trim();
-  const fallback = (DEFAULT_WEBHOOK || '').trim();
-  return stored || fallback;
-}
-
-function applyWebhookState(url) {
-  const clean = (url || '').trim();
-  if (clean) {
-    sheetWebhookUrl.value = clean;
-    localStorage.setItem(STORAGE_WEBHOOK, clean);
-    sheetStatusText.textContent = 'พร้อมส่งเข้าชีต';
-    sheetStatusText.className = 'text-[11px] text-emerald-600 font-medium';
-  } else {
-    sheetWebhookUrl.value = '';
-    localStorage.removeItem(STORAGE_WEBHOOK);
-    sheetStatusText.textContent = 'ไม่ได้ตั้งค่าลิงก์';
-    sheetStatusText.className = 'text-[11px] text-slate-400';
-  }
-}
-
-applyWebhookState(getActiveWebhookUrl());
 
 const savedMeter = localStorage.getItem(STORAGE_METER) || DEFAULT_METER;
 if (savedMeter) {
@@ -181,6 +180,16 @@ function toNum(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+// คำนวณผลต่างที่รองรับ rollover; ค่าลดลงจริงคืนค่าติดลบเพื่อให้ flag
+function deltaOf(prev, cur) {
+  const raw = cur - prev;
+  if (raw >= 0) return Number(raw.toFixed(2));
+  const nearMax = prev > METER_MAX * 0.99;
+  const nearZero = cur < METER_MAX * 0.01;
+  if (nearMax && nearZero) return Number((1000000000 - prev + cur).toFixed(2));
+  return Number(raw.toFixed(2));
+}
+
 function evaluateDataQuality(meter, v1Str, v2Str) {
   const v1 = v1Str.trim();
   const v2 = v2Str.trim();
@@ -196,7 +205,7 @@ function evaluateDataQuality(meter, v1Str, v2Str) {
 
   const prevRec = records.find(r => (r.meter || DEFAULT_METER) === meter && toNum(r.value1) !== null);
   const prev1 = prevRec ? toNum(prevRec.value1) : null;
-  const delta1 = (n1 !== null && prev1 !== null) ? Number((n1 - prev1).toFixed(2)) : null;
+  const delta1 = (n1 !== null && prev1 !== null) ? deltaOf(prev1, n1) : null;
 
   if (delta1 !== null && delta1 < 0) {
     return { status: `ค่าลดลงผิดปกติ (${delta1})`, level: 'error', delta1 };
@@ -316,16 +325,16 @@ resetSlotsBtn.addEventListener('click', () => {
   slot2EditTag.className = 'text-[11px] font-medium text-slate-400';
   state.stabilityBuffer = [];
   stabilityText.textContent = `รอจับเลขสำหรับ "ค่าที่ ${state.activeSlot}" (0/${state.requiredMatches})`;
+  gtSlot1.value = '';
+  gtSlot2.value = '';
   refreshLiveQuality();
   showToast('ล้าง 2 ช่องแล้ว', '🧹');
 });
 
 function extractNumbers(rawText) {
   if (!rawText) return [];
-  const cleaned = rawText.replace(/(\d),(\d)/g, '$1.$2').replace(/[^0-9.\r\n]/g, ' ');
-  const decimals = cleaned.match(/\d+\.\d{1,3}/g) || [];
-  if (decimals.length > 0) return decimals.slice(0, 2);
-  return (cleaned.match(/\d{2,}/g) || []).slice(0, 2);
+  const cleaned = rawText.replace(/[^0-9.\r\n]/g, ' ');
+  return (cleaned.match(/\d{9}\.\d{2}/g) || []).slice(0, 2);
 }
 
 async function initOcr() {
@@ -478,10 +487,12 @@ function setSlotValue(slot, val) {
 
 async function runOcr(singleShot = false) {
   if (!ocrWorker) return;
-  const { data: { text } } = await ocrWorker.recognize(processedCanvas);
-  const nums = extractNumbers(text);
+  const { data } = await ocrWorker.recognize(processedCanvas);
+  state.lastConf = typeof data.confidence === 'number' ? data.confidence : null;
+
+  const nums = extractNumbers(data.text || '');
   if (!nums.length) {
-    if (singleShot) stabilityText.textContent = 'ไม่พบตัวเลขในรูป (พิมพ์เองได้เลย)';
+    if (singleShot) stabilityText.textContent = 'ไม่พบตัวเลขรูปแบบ 9 หลัก จุด 2 หลัก (พิมพ์เองได้)';
     return;
   }
 
@@ -594,17 +605,6 @@ function saveRecordsLocal() {
   }
 }
 
-saveWebhookBtn.addEventListener('click', () => {
-  const url = sheetWebhookUrl.value.trim();
-  applyWebhookState(url);
-  remoteRowsCache = null;
-  if (url) {
-    showToast('บันทึกลิงก์แล้ว', '🔗');
-  } else {
-    showToast('ล้างลิงก์แล้ว', '🗑️');
-  }
-});
-
 function getEditStatus() {
   const e1 = state.wasManuallyEdited[1];
   const e2 = state.wasManuallyEdited[2];
@@ -614,19 +614,113 @@ function getEditStatus() {
   return 'ไม่แก้';
 }
 
+function qcDecide(v1, v2, conf1) {
+  if (!READING_RE.test(v1)) return { status: 'reject', reason: 'รูปแบบค่าที่ 1 ไม่ถูกต้อง' };
+  if (v2 && !READING_RE.test(v2)) return { status: 'reject', reason: 'รูปแบบค่าที่ 2 ไม่ถูกต้อง' };
+
+  const meter = getMeterCode();
+  const prevRec = records.find(r => (r.meter || DEFAULT_METER) === meter && READING_RE.test(r.value1 || ''));
+  if (prevRec) {
+    const d = deltaOf(Number(prevRec.value1), Number(v1));
+    if (d < 0) return { status: 'flag', reason: 'ค่าลดลงโดยไม่ใช่ rollover' };
+  }
+
+  if (conf1 !== null && conf1 < CONF_MIN) {
+    return { status: 'flag', reason: `ความมั่นใจ OCR ต่ำ (${Math.round(conf1)})` };
+  }
+  return { status: 'pass', reason: '' };
+}
+
+// เทียบค่าที่ OCR อ่านได้กับค่าจากสมุดจด
+function compareToTruth(raw, truth) {
+  if (!truth) return { exact: null, errors: null, cer: null };
+  if (!raw) return { exact: false, errors: truth.length, cer: 1 };
+  let errs = 0;
+  const L = Math.max(raw.length, truth.length);
+  for (let i = 0; i < L; i++) {
+    if (raw[i] !== truth[i]) errs++;
+  }
+  return { exact: raw === truth, errors: errs, cer: Number((errs / truth.length).toFixed(4)) };
+}
+
+async function sendToSheet(item, photoBase64) {
+  if (!ENDPOINT_URL) return false;
+  try {
+    const res = await fetch(ENDPOINT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        date: item.date,
+        time: item.time,
+        meter: item.meter,
+        value1: item.value1,
+        value2: item.value2,
+        editStatus: item.editStatus,
+        qualityStatus: item.qualityStatus,
+        ocrConf: item.ocrConf,
+        ocrRaw1: item.ocrRaw1,
+        ocrRaw2: item.ocrRaw2,
+        groundTruth1: item.groundTruth1,
+        groundTruth2: item.groundTruth2,
+        exactMatch1: item.exactMatch1,
+        charErrors1: item.charErrors1,
+        cer1: item.cer1,
+        exactMatch2: item.exactMatch2,
+        charErrors2: item.charErrors2,
+        cer2: item.cer2,
+        photoName: item.photoName,
+        photoBase64,
+        photoMimeType: 'image/jpeg'
+      })
+    });
+    const data = await res.json();
+    return !!(data && data.status === 'ok');
+  } catch (_) {
+    return false;
+  }
+}
+
+async function retryUnsynced() {
+  const pending = records.filter(r => r.synced === false);
+  if (!pending.length) return;
+  for (const r of pending) {
+    const b64 = r.photoPreview ? (r.photoPreview.split(',')[1] || '') : '';
+    r.synced = await sendToSheet(r, b64);
+  }
+  saveRecordsLocal();
+  renderList();
+}
+
 saveBtn.addEventListener('click', async () => {
   const v1 = valueSlot1.value.trim();
   const v2 = valueSlot2.value.trim();
-  if (!v1 && !v2) {
-    showToast('กรอกหรือสแกนค่าหน่วยไฟอย่างน้อย 1 ค่าก่อน', '⚠️');
+  const gt1 = gtSlot1.value.trim();
+  const gt2 = gtSlot2.value.trim();
+
+  if (!v1) {
+    showToast('ต้องมีค่าที่ 1 (T1) ก่อนบันทึก', '⚠️');
+    return;
+  }
+  if ((gt1 && !READING_RE.test(gt1)) || (gt2 && !READING_RE.test(gt2))) {
+    showToast('ค่าจากสมุดต้องเป็นรูปแบบ 9 หลัก จุด 2 หลัก', '⚠️');
     return;
   }
 
+  const conf1 = state.wasManuallyEdited[1] ? null : state.lastConf;
+  const qc = qcDecide(v1, v2, conf1);
+  if (qc.status === 'reject') {
+    showToast(`ไม่บันทึก: ${qc.reason}`, '⛔');
+    return;
+  }
+
+  const ocrRaw1 = state.lastOcrValue[1] || '';
+  const ocrRaw2 = state.lastOcrValue[2] || '';
+  const cmp1 = compareToTruth(ocrRaw1, gt1);
+  const cmp2 = compareToTruth(ocrRaw2, gt2);
+
   const dt = getDateTime();
   const meter = getMeterCode();
-  const qRes = evaluateDataQuality(meter, v1, v2);
   const photo = capturePhoto(480, 0.55);
-  const photoName = buildPhotoName(meter, dt.date, dt.time);
 
   const item = {
     id: Date.now(),
@@ -636,9 +730,21 @@ saveBtn.addEventListener('click', async () => {
     value1: v1,
     value2: v2,
     editStatus: getEditStatus(),
-    qualityStatus: qRes.status,
-    photoName: photo ? photoName : 'ไม่มีรูป',
-    photoPreview: photo ? photo.dataUrl : ''
+    qualityStatus: qc.status === 'flag' ? `ตรวจต่อ: ${qc.reason}` : 'ปกติ (ผ่านเกณฑ์)',
+    photoName: photo ? buildPhotoName(meter, dt.date, dt.time) : 'ไม่มีรูป',
+    photoPreview: photo ? photo.dataUrl : '',
+    ocrConf: conf1,
+    ocrRaw1,
+    ocrRaw2,
+    groundTruth1: gt1,
+    groundTruth2: gt2,
+    exactMatch1: cmp1.exact,
+    charErrors1: cmp1.errors,
+    cer1: cmp1.cer,
+    exactMatch2: cmp2.exact,
+    charErrors2: cmp2.errors,
+    cer2: cmp2.cer,
+    synced: false
   };
 
   records.unshift(item);
@@ -647,30 +753,16 @@ saveBtn.addEventListener('click', async () => {
   renderList();
   refreshLiveQuality();
 
-  const url = getActiveWebhookUrl();
-  if (url) {
-    try {
-      await fetch(url, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          date: item.date,
-          time: item.time,
-          meter: item.meter,
-          value1: item.value1,
-          value2: item.value2,
-          editStatus: item.editStatus,
-          qualityStatus: item.qualityStatus,
-          photoName: photo ? photoName : 'ไม่มีรูป',
-          photoBase64: photo ? photo.base64 : '',
-          photoMimeType: photo ? photo.mimeType : 'image/jpeg'
-        })
-      });
-    } catch (_) {}
-  }
+  gtSlot1.value = '';
+  gtSlot2.value = '';
 
-  showToast(`บันทึก [${item.meter}] (${item.qualityStatus})`, qRes.level === 'error' ? '⚠️' : '📝');
+  item.synced = await sendToSheet(item, photo ? photo.base64 : '');
+  saveRecordsLocal();
+  renderList();
+  showToast(
+    item.synced ? `บันทึกลงชีตแล้ว [${meter}]` : 'ส่งชีตไม่สำเร็จ เก็บไว้ในเครื่องแล้ว',
+    item.synced ? '✅' : '⚠️'
+  );
 });
 
 function removeItem(id) {
@@ -701,7 +793,7 @@ function renderList() {
       : `<div class="w-16 h-12 rounded-lg border border-dashed border-slate-300 flex items-center justify-center text-[10px] text-slate-400 shrink-0">ไม่มีรูป</div>`;
 
     const qStatus = r.qualityStatus || 'ปกติ (ผ่านเกณฑ์)';
-    const qBadgeCls = qStatus.includes('ผิดปกติ')
+    const qBadgeCls = (qStatus.includes('ตรวจต่อ') || qStatus.includes('ผิดปกติ'))
       ? 'bg-rose-100 text-rose-700'
       : 'bg-emerald-100 text-emerald-700';
 
@@ -792,11 +884,40 @@ function computeLinearTrend(values) {
   return { line, slope };
 }
 
+function computeMeanSd(values) {
+  const n = values.length;
+  if (!n) return { mean: 0, sd: 0 };
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  if (n < 2) return { mean, sd: 0 };
+  const variance = values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / (n - 1);
+  return { mean, sd: Math.sqrt(variance) };
+}
+
+function sortChronological(rows) {
+  return [...rows].sort((a, b) => {
+    const ka = `${a.date || ''} ${a.time || ''}`;
+    const kb = `${b.date || ''} ${b.time || ''}`;
+    return ka.localeCompare(kb);
+  });
+}
+
+function renderChart(key, canvasId, config) {
+  const el = document.getElementById(canvasId);
+  if (!el || typeof Chart === 'undefined') return;
+  if (charts[key]) charts[key].destroy();
+  charts[key] = new Chart(el, config);
+}
+
 async function loadDashboardRows(force = false) {
-  const url = getActiveWebhookUrl();
-  if (!url) {
-    dashSourceLabel.textContent = 'แสดงข้อมูลในเครื่องนี้ (ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script)';
-    return [...records].reverse().map(r => ({
+  const localMap = {};
+  records.forEach(r => {
+    const k = `${r.date || ''}|${r.time || ''}|${r.meter || DEFAULT_METER}`;
+    if (r.photoPreview) localMap[k] = r.photoPreview;
+  });
+
+  if (!ENDPOINT_URL) {
+    dashSourceLabel.textContent = 'แสดงข้อมูลในเครื่องนี้';
+    return [...records].map(r => ({
       date: r.date,
       time: r.time,
       meter: r.meter || DEFAULT_METER,
@@ -804,37 +925,44 @@ async function loadDashboardRows(force = false) {
       value2: r.value2 || '',
       editStatus: r.editStatus || 'ไม่แก้',
       qualityStatus: r.qualityStatus || 'ปกติ',
-      photoUrl: ''
+      photoUrl: r.photoPreview || ''
     }));
   }
 
   if (remoteRowsCache && !force) {
-    dashSourceLabel.textContent = `ข้อมูลจาก Google Sheets (${remoteRowsCache.length} รายการ)`;
+    dashSourceLabel.textContent = `ซิงก์แล้ว (${remoteRowsCache.length} รายการ)`;
     return remoteRowsCache;
   }
 
   try {
-    dashSourceLabel.textContent = 'กำลังดึงข้อมูลจาก Google Sheets...';
-    const res = await fetch(url, { method: 'GET' });
+    dashSourceLabel.textContent = 'กำลังซิงก์ข้อมูล...';
+    const res = await fetch(ENDPOINT_URL, { method: 'GET' });
     const data = await res.json();
     if (data && data.status === 'ok' && Array.isArray(data.rows)) {
-      remoteRowsCache = data.rows.map(row => ({
-        date: row[0] || '',
-        time: row[1] || '',
-        meter: row[2] || DEFAULT_METER,
-        value1: row[3] || '',
-        value2: row[4] || '',
-        editStatus: row[5] || 'ไม่แก้',
-        photoUrl: (row[7] && String(row[7]).startsWith('http')) ? row[7] : ''
-      }));
-      dashSourceLabel.textContent = `อัปเดตจาก Google Sheets แล้ว (${remoteRowsCache.length} รายการ)`;
+      remoteRowsCache = data.rows.map(row => {
+        const dt = row[0] || '';
+        const tm = row[1] || '';
+        const mt = row[2] || DEFAULT_METER;
+        const k = `${dt}|${tm}|${mt}`;
+        const driveUrl = String(row.find(c => String(c).startsWith('http')) || '');
+        return {
+          date: dt,
+          time: tm,
+          meter: mt,
+          value1: row[3] || '',
+          value2: row[4] || '',
+          editStatus: row[5] || 'ไม่แก้',
+          photoUrl: driveUrl || localMap[k] || ''
+        };
+      });
+      dashSourceLabel.textContent = `อัปเดตแล้ว (${remoteRowsCache.length} รายการ)`;
       return remoteRowsCache;
     }
   } catch (_) {
-    dashSourceLabel.textContent = 'ดึงชีตไม่ได้ชั่วคราว แสดงข้อมูลในเครื่องแทน';
+    dashSourceLabel.textContent = 'ซิงก์ไม่ได้ชั่วคราว แสดงข้อมูลในเครื่องแทน';
   }
 
-  return [...records].reverse().map(r => ({
+  return [...records].map(r => ({
     date: r.date,
     time: r.time,
     meter: r.meter || DEFAULT_METER,
@@ -842,184 +970,358 @@ async function loadDashboardRows(force = false) {
     value2: r.value2 || '',
     editStatus: r.editStatus || 'ไม่แก้',
     qualityStatus: r.qualityStatus || 'ปกติ',
-    photoUrl: ''
+    photoUrl: r.photoPreview || ''
   }));
 }
 
 async function renderDashboard(force = false) {
   const allRows = await loadDashboardRows(force);
-  const meters = Array.from(new Set(allRows.map(r => r.meter || DEFAULT_METER)));
+  const meters = Array.from(new Set([DEFAULT_METER, ...allRows.map(r => r.meter || DEFAULT_METER)]));
   const prevChoice = dashMeterSelect.value || 'ALL';
   dashMeterSelect.innerHTML = '<option value="ALL">ทุกจุดตรวจ</option>' +
     meters.map(m => `<option value="${m}">${m}</option>`).join('');
-  if (meters.includes(prevChoice)) dashMeterSelect.value = prevChoice;
+  if (meters.includes(prevChoice) || prevChoice === 'ALL') dashMeterSelect.value = prevChoice;
 
-  const chosen = dashMeterSelect.value;
-  const filtered = chosen === 'ALL' ? allRows : allRows.filter(r => (r.meter || DEFAULT_METER) === chosen);
+  const chosenMeter = dashMeterSelect.value;
+  const chosenDate = (dashDateFilter.value || '').trim();
 
+  const sortedAll = sortChronological(allRows);
   const lastByMeter = {};
-  let anomalyCount = 0;
-  let editedCount = 0;
-  let noEditCount = 0;
-  let cleanNormalCount = 0;
-
-  const computed = filtered.map(r => {
+  const withDeltas = sortedAll.map(r => {
     const m = r.meter || DEFAULT_METER;
     const n1 = toNum(r.value1);
-    const prev1 = lastByMeter[m];
-    const delta1 = (n1 !== null && prev1 !== null && prev1 !== undefined)
-      ? Number((n1 - prev1).toFixed(2))
-      : null;
-    if (n1 !== null) lastByMeter[m] = n1;
+    const n2 = toNum(r.value2);
+    const prev = lastByMeter[m] || { v1: null, v2: null };
 
-    const isInvalidFormat = Boolean(r.value1 && n1 === null);
-    const isDrop = delta1 !== null && delta1 < 0;
-    const isEdited = r.editStatus && r.editStatus !== 'ไม่แก้';
+    const delta1 = (n1 !== null && prev.v1 !== null) ? deltaOf(prev.v1, n1) : null;
+    const delta2 = (n2 !== null && prev.v2 !== null) ? deltaOf(prev.v2, n2) : null;
 
-    let computedQuality = 'ปกติ';
-    if (isDrop) {
-      computedQuality = 'ค่าลดลงผิดปกติ';
-      anomalyCount += 1;
-    } else if (isInvalidFormat) {
-      computedQuality = 'รูปแบบผิดปกติ';
-      anomalyCount += 1;
+    if (n1 !== null) prev.v1 = n1;
+    if (n2 !== null) prev.v2 = n2;
+    lastByMeter[m] = prev;
+
+    return { ...r, meter: m, n1, n2, delta1, delta2 };
+  });
+
+  const filtered = withDeltas.filter(r => {
+    const okMeter = chosenMeter === 'ALL' || r.meter === chosenMeter;
+    const okDate = !chosenDate || r.date === chosenDate;
+    return okMeter && okDate;
+  });
+
+  const positiveDeltas1 = filtered.map(r => r.delta1).filter(d => d !== null && d >= 0);
+  const { mean: avgD1, sd: sdD1 } = computeMeanSd(positiveDeltas1);
+  const upperBound = avgD1 + 2 * sdD1;
+  const lowerBound = Math.max(0, avgD1 - 2 * sdD1);
+
+  const sumD1 = positiveDeltas1.reduce((a, b) => a + b, 0);
+  const sumD2 = filtered.map(r => r.delta2).filter(d => d !== null && d >= 0).reduce((a, b) => a + b, 0);
+  const maxD1 = positiveDeltas1.length ? Math.max(...positiveDeltas1) : 0;
+  const minD1 = positiveDeltas1.length ? Math.min(...positiveDeltas1) : 0;
+
+  const uniqueDates = new Set(filtered.map(r => r.date).filter(Boolean));
+  const avgPerDay = uniqueDates.size > 0 ? sumD1 / uniqueDates.size : 0;
+
+  let confirmedCount = 0;
+  let editedCount = 0;
+  let alertCount = 0;
+  let cleanNormalCount = 0;
+  const alerts = [];
+
+  const evaluated = filtered.map(r => {
+    const isEdited = Boolean(r.editStatus && r.editStatus !== 'ไม่แก้');
+    if (isEdited) editedCount += 1;
+    else confirmedCount += 1;
+
+    const reasons = [];
+    if (r.value1 && r.n1 === null) reasons.push('รูปแบบตัวเลขผิดปกติ');
+    if (r.delta1 !== null && r.delta1 < 0) reasons.push(`Monotonicity Alert (${r.delta1})`);
+    if (r.delta1 !== null && positiveDeltas1.length >= 3 && sdD1 > 0 && r.delta1 > upperBound) {
+      reasons.push(`Spike Alert (> +2SD: ${r.delta1})`);
+    }
+
+    let badgeText = 'ปกติ (ไม่แก้)';
+    let badgeKind = 'ok';
+
+    if (reasons.length > 0) {
+      alertCount += 1;
+      badgeText = reasons.join(' • ');
+      badgeKind = 'error';
+      alerts.push({ ...r, alertText: badgeText });
     } else if (isEdited) {
-      computedQuality = 'แก้ไขด้วยมือ';
+      badgeText = 'แก้ไขด้วยมือ';
+      badgeKind = 'warn';
     } else {
       cleanNormalCount += 1;
     }
 
-    if (isEdited) editedCount += 1;
-    else noEditCount += 1;
-
-    return { ...r, delta1, computedQuality };
+    return { ...r, isEdited, badgeText, badgeKind };
   });
 
-  const validDeltas = computed.filter(r => r.delta1 !== null && r.delta1 >= 0).map(r => r.delta1);
-  const avgDelta = validDeltas.length > 0
-    ? (validDeltas.reduce((a, b) => a + b, 0) / validDeltas.length)
-    : 0;
+  const nTotal = evaluated.length;
+  const ocrAccPct = nTotal > 0 ? Math.round((confirmedCount / nTotal) * 100) : 0;
 
-  statTotal.textContent = String(computed.length);
-  statNoEdit.textContent = computed.length > 0 ? `${Math.round((noEditCount / computed.length) * 100)}%` : '0%';
-  statAvgDelta.textContent = avgDelta.toFixed(2);
-  statAnomaly.textContent = String(anomalyCount);
+  kpiSumT1.textContent = sumD1.toFixed(2);
+  kpiSumT2.textContent = `Δ T2 รวม: ${sumD2.toFixed(2)}`;
+  kpiAvgT1.textContent = avgD1.toFixed(2);
+  kpiSdT1.textContent = `SD: ${sdD1.toFixed(2)} • เฉลี่ย/วัน: ${avgPerDay.toFixed(2)}`;
+  kpiMaxT1.textContent = positiveDeltas1.length ? maxD1.toFixed(2) : '0.00';
+  kpiMinT1.textContent = `ต่ำสุด: ${positiveDeltas1.length ? minD1.toFixed(2) : '0.00'}`;
+  kpiOcrAcc.textContent = `${ocrAccPct}%`;
+  kpiAnomalyCount.textContent = `ผิดปกติ: ${alertCount} จาก ${nTotal} รายการ`;
 
-  const recentRows = [...computed].reverse().slice(0, 25);
-  if (!recentRows.length) {
+  sqcBoundBadge.textContent = positiveDeltas1.length >= 3
+    ? `เกณฑ์ ±2SD: [${lowerBound.toFixed(2)} , ${upperBound.toFixed(2)}]`
+    : 'เกณฑ์ ±2SD: รอข้อมูล ≥ 3 รอบ';
+  sqcConfirmedCount.textContent = String(confirmedCount);
+  sqcEditedCount.textContent = String(editedCount);
+  sqcAlertCount.textContent = String(alertCount);
+
+  if (!alerts.length) {
+    anomalyLogBody.innerHTML = '<tr><td colspan="6" class="py-3 text-center text-slate-400">ไม่พบรายการผิดปกติในตัวกรองปัจจุบัน</td></tr>';
+  } else {
+    anomalyLogBody.innerHTML = [...alerts].reverse().slice(0, 20).map(a => {
+      const dStr = a.delta1 === null ? '-' : (a.delta1 >= 0 ? `+${a.delta1}` : `${a.delta1}`);
+      return `
+        <tr>
+          <td class="py-1.5 pr-2 font-mono whitespace-nowrap">${a.date || ''} ${a.time || ''}</td>
+          <td class="py-1.5 px-2 font-bold">${a.meter}</td>
+          <td class="py-1.5 px-2 font-mono">${a.value1 || '-'}</td>
+          <td class="py-1.5 px-2 font-mono text-rose-700 font-bold">${dStr}</td>
+          <td class="py-1.5 px-2">${a.editStatus || 'ไม่แก้'}</td>
+          <td class="py-1.5 pl-2"><span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">${a.alertText}</span></td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  auditCountLabel.textContent = `${nTotal} รายการ`;
+  const tableRows = [...evaluated].reverse().slice(0, 30);
+  if (!tableRows.length) {
     dashTableBody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>';
   } else {
-    dashTableBody.innerHTML = recentRows.map(r => {
+    dashTableBody.innerHTML = tableRows.map(r => {
       const dStr = r.delta1 === null ? '-' : (r.delta1 >= 0 ? `+${r.delta1}` : `${r.delta1}`);
       const dCls = r.delta1 === null ? 'text-slate-400' : (r.delta1 < 0 ? 'text-rose-600 font-bold' : 'text-emerald-700 font-bold');
-      const qCls = r.computedQuality.includes('ผิดปกติ')
+      const bCls = r.badgeKind === 'error'
         ? 'bg-rose-100 text-rose-700'
-        : (r.computedQuality === 'แก้ไขด้วยมือ' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
+        : (r.badgeKind === 'warn' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
       const linkHtml = r.photoUrl
-        ? `<a href="${r.photoUrl}" target="_blank" rel="noopener" class="text-emerald-700 underline font-semibold">เปิด</a>`
+        ? `<a href="${r.photoUrl}" target="_blank" rel="noopener" class="text-emerald-700 underline font-semibold">ดูรูป</a>`
         : `<span class="text-slate-400">-</span>`;
       return `
         <tr>
           <td class="py-2 pr-2 font-mono whitespace-nowrap">${r.date || ''} ${r.time || ''}</td>
-          <td class="py-2 px-2 font-bold">${r.meter || DEFAULT_METER}</td>
+          <td class="py-2 px-2 font-bold">${r.meter}</td>
           <td class="py-2 px-2 font-mono">${r.value1 || '-'}</td>
           <td class="py-2 px-2 font-mono ${dCls}">${dStr}</td>
           <td class="py-2 px-2 font-mono">${r.value2 || '-'}</td>
-          <td class="py-2 px-2"><span class="px-1.5 py-0.5 rounded font-semibold ${qCls}">${r.computedQuality}</span></td>
+          <td class="py-2 px-2"><span class="px-1.5 py-0.5 rounded font-semibold ${bCls}">${r.badgeText}</span></td>
           <td class="py-2 pl-2">${linkHtml}</td>
         </tr>
       `;
     }).join('');
   }
 
-  if (typeof Chart !== 'undefined') {
-    const seriesRows = computed.filter(r => r.delta1 !== null).slice(-20);
-    const deltaValues = seriesRows.map(r => r.delta1);
-    const { line: trendLine, slope } = computeLinearTrend(deltaValues);
-    const meanLine = deltaValues.map(() => Number(avgDelta.toFixed(2)));
+  const seriesRows = evaluated.filter(r => r.delta1 !== null).slice(-25);
+  const deltaVals = seriesRows.map(r => r.delta1);
+  const { line: trendLine, slope } = computeLinearTrend(deltaVals);
+  const meanLine = deltaVals.map(() => Number(avgD1.toFixed(2)));
 
-    if (deltaValues.length < 2) {
-      trendDirectionBadge.textContent = 'รอข้อมูลผลต่างอย่างน้อย 2 รอบ';
-      trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600';
-    } else if (slope > 0.05) {
-      trendDirectionBadge.textContent = `แนวโน้มเพิ่มขึ้น (+${slope.toFixed(2)} / รอบ)`;
-      trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800';
-    } else if (slope < -0.05) {
-      trendDirectionBadge.textContent = `แนวโน้มลดลง (${slope.toFixed(2)} / รอบ)`;
-      trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
-    } else {
-      trendDirectionBadge.textContent = `แนวโน้มทรงตัว (${slope.toFixed(2)} / รอบ)`;
-      trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800';
-    }
+  if (deltaVals.length < 2) {
+    trendDirectionBadge.textContent = 'รอข้อมูลผลต่างอย่างน้อย 2 รอบ';
+    trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600';
+  } else if (slope > 0.05) {
+    trendDirectionBadge.textContent = `แนวโน้มเพิ่มขึ้น (+${slope.toFixed(2)} / รอบ)`;
+    trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800';
+  } else if (slope < -0.05) {
+    trendDirectionBadge.textContent = `แนวโน้มลดลง (${slope.toFixed(2)} / รอบ)`;
+    trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
+  } else {
+    trendDirectionBadge.textContent = `แนวโน้มทรงตัว (${slope.toFixed(2)} / รอบ)`;
+    trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800';
+  }
 
-    const ctx = document.getElementById('deltaChartCanvas');
-    if (ctx) {
-      if (deltaChart) deltaChart.destroy();
-      deltaChart = new Chart(ctx, {
-        type: 'line',
-        data: {
-          labels: seriesRows.map(r => `${r.meter || DEFAULT_METER} ${r.time || ''}`),
-          datasets: [
-            {
-              label: 'Δ ค่าที่ 1 (kWh)',
-              data: deltaValues,
-              borderColor: '#059669',
-              backgroundColor: 'rgba(16, 185, 129, 0.14)',
-              tension: 0.25,
-              fill: true
-            },
-            {
-              label: 'เส้นแนวโน้ม (Linear Trend)',
-              data: trendLine,
-              borderColor: '#2563eb',
-              borderDash: [6, 4],
-              pointRadius: 0,
-              fill: false
-            },
-            {
-              label: 'ค่าเฉลี่ย (Mean)',
-              data: meanLine,
-              borderColor: '#f59e0b',
-              borderDash: [2, 3],
-              pointRadius: 0,
-              fill: false
-            }
-          ]
+  renderChart('delta', 'deltaChartCanvas', {
+    type: 'line',
+    data: {
+      labels: seriesRows.map(r => `${r.date || ''} ${r.time || ''}`.trim()),
+      datasets: [
+        {
+          label: 'Δ ค่าที่ 1 (kWh)',
+          data: deltaVals,
+          borderColor: '#0098DB',
+          backgroundColor: 'rgba(0, 152, 219, 0.14)',
+          tension: 0.25,
+          fill: true
         },
-        options: { responsive: true, maintainAspectRatio: false }
-      });
-    }
-
-    const qCtx = document.getElementById('qualityChartCanvas');
-    if (qCtx) {
-      if (qualityChart) qualityChart.destroy();
-      qualityChart = new Chart(qCtx, {
-        type: 'bar',
-        data: {
-          labels: ['ผ่านเกณฑ์ปกติ (ไม่แก้)', 'แก้ไขด้วยมือ', 'พบความผิดปกติ (ลดลง/รูปแบบผิด)'],
-          datasets: [{
-            label: 'จำนวนรายการ',
-            data: [cleanNormalCount, editedCount, anomalyCount],
-            backgroundColor: ['#10b981', '#f59e0b', '#e11d48'],
-            borderRadius: 8
-          }]
+        {
+          label: 'เส้นแนวโน้ม (Linear Trend)',
+          data: trendLine,
+          borderColor: '#2563eb',
+          borderDash: [6, 4],
+          pointRadius: 0,
+          fill: false
         },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        {
+          label: 'ค่าเฉลี่ย (Mean)',
+          data: meanLine,
+          borderColor: '#f59e0b',
+          borderDash: [2, 3],
+          pointRadius: 0,
+          fill: false
         }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+
+  const byDate = {};
+  evaluated.forEach(r => {
+    if (!r.date) return;
+    if (!byDate[r.date]) byDate[r.date] = { d1: 0, d2: 0 };
+    if (r.delta1 !== null && r.delta1 >= 0) byDate[r.date].d1 += r.delta1;
+    if (r.delta2 !== null && r.delta2 >= 0) byDate[r.date].d2 += r.delta2;
+  });
+  const dateLabels = Object.keys(byDate).sort().slice(-14);
+
+  renderChart('stacked', 'stackedT1T2Canvas', {
+    type: 'bar',
+    data: {
+      labels: dateLabels,
+      datasets: [
+        {
+          label: 'Δ ค่าที่ 1 (T1)',
+          data: dateLabels.map(d => Number(byDate[d].d1.toFixed(2))),
+          backgroundColor: '#0098DB'
+        },
+        {
+          label: 'Δ ค่าที่ 2 (T2)',
+          data: dateLabels.map(d => Number(byDate[d].d2.toFixed(2))),
+          backgroundColor: '#00557A'
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+    }
+  });
+
+  const dowOrder = [1, 2, 3, 4, 5, 6, 0];
+  const dowLabels = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
+  const dowBuckets = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
+  evaluated.forEach(r => {
+    if (!r.date || r.delta1 === null || r.delta1 < 0) return;
+    const parts = r.date.split('-').map(Number);
+    if (parts.length === 3) {
+      const dtObj = new Date(parts[0], parts[1] - 1, parts[2]);
+      if (!Number.isNaN(dtObj.getTime())) {
+        dowBuckets[dtObj.getDay()].push(r.delta1);
+      }
+    }
+  });
+  const dowAvgs = dowOrder.map(idx => {
+    const arr = dowBuckets[idx];
+    if (!arr.length) return 0;
+    return Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2));
+  });
+
+  renderChart('dow', 'dowChartCanvas', {
+    type: 'bar',
+    data: {
+      labels: dowLabels,
+      datasets: [{
+        label: 'เฉลี่ย Δ ค่าที่ 1 (kWh)',
+        data: dowAvgs,
+        backgroundColor: '#6366f1',
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+
+  const binsCount = 6;
+  let histLabels = ['-'];
+  let histCounts = [0];
+  if (positiveDeltas1.length > 0) {
+    const hMin = Math.min(...positiveDeltas1);
+    const hMax = Math.max(...positiveDeltas1);
+    if (hMax === hMin) {
+      histLabels = [`${hMin.toFixed(1)}`];
+      histCounts = [positiveDeltas1.length];
+    } else {
+      const step = (hMax - hMin) / binsCount;
+      histLabels = [];
+      histCounts = Array(binsCount).fill(0);
+      for (let b = 0; b < binsCount; b++) {
+        const lo = hMin + b * step;
+        const hi = lo + step;
+        histLabels.push(`${lo.toFixed(1)}-${hi.toFixed(1)}`);
+      }
+      positiveDeltas1.forEach(val => {
+        const idx = Math.min(binsCount - 1, Math.floor((val - hMin) / step));
+        histCounts[idx] += 1;
       });
     }
   }
+
+  renderChart('hist', 'histChartCanvas', {
+    type: 'bar',
+    data: {
+      labels: histLabels,
+      datasets: [{
+        label: 'ความถี่ (รอบ)',
+        data: histCounts,
+        backgroundColor: '#0ea5e9',
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+
+  renderChart('quality', 'qualityChartCanvas', {
+    type: 'bar',
+    data: {
+      labels: ['ผ่านเกณฑ์ (ไม่แก้)', 'แก้ไขด้วยมือ', 'ผิดปกติ (Alert)'],
+      datasets: [{
+        label: 'จำนวนรายการ',
+        data: [cleanNormalCount, editedCount, alertCount],
+        backgroundColor: ['#10b981', '#f59e0b', '#e11d48'],
+        borderRadius: 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
 }
 
 dashMeterSelect.addEventListener('change', () => renderDashboard(false));
+dashDateFilter.addEventListener('change', () => renderDashboard(false));
+clearDashDateBtn.addEventListener('click', () => {
+  dashDateFilter.value = '';
+  renderDashboard(false);
+});
 refreshDashBtn.addEventListener('click', () => renderDashboard(true));
 
 updateClock();
 setInterval(updateClock, 1000);
 renderList();
 refreshLiveQuality();
+retryUnsynced();
 initOcr();

@@ -16,12 +16,12 @@ body {
   animation: scanLine 1.8s ease-in-out infinite;
 }
 
-/* มุมกรอบเล็ง ROI */
+/* มุมกรอบเล็ง ROI (สีฟ้า KBS) */
 .corner-bracket {
   position: absolute;
   width: 16px;
   height: 16px;
-  border-color: #10b981;
+  border-color: #0098DB;
   border-style: solid;
 }
 
