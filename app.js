@@ -1,4 +1,4 @@
-const video = document.getElementById('video');
+﻿const video = document.getElementById('video');
 const capturedPreviewImg = document.getElementById('capturedPreviewImg');
 const cameraPlaceholder = document.getElementById('cameraPlaceholder');
 const roiOverlay = document.getElementById('roiOverlay');
@@ -57,31 +57,58 @@ const scanView = document.getElementById('scanView');
 const dashView = document.getElementById('dashView');
 const dashSourceLabel = document.getElementById('dashSourceLabel');
 const dashMeterSelect = document.getElementById('dashMeterSelect');
+const historicalWindowSelect = document.getElementById('historicalWindowSelect');
+const shiftFilterSelect = document.getElementById('shiftFilterSelect');
 const dashDateFilter = document.getElementById('dashDateFilter');
 const clearDashDateBtn = document.getElementById('clearDashDateBtn');
 const refreshDashBtn = document.getElementById('refreshDashBtn');
 
+// KPI Card 1: Time Savings
+const kpiTotalTimeSaved = document.getElementById('kpiTotalTimeSaved');
+const kpiTotalHoursSaved = document.getElementById('kpiTotalHoursSaved');
+const kpiTimeSavingsBadge = document.getElementById('kpiTimeSavingsBadge');
+const kpiTimeSavedDetail = document.getElementById('kpiTimeSavedDetail');
+
+// KPI Card 2: Productivity & Speed
+const kpiProductivityFactor = document.getElementById('kpiProductivityFactor');
+const kpiSpeedupRatio = document.getElementById('kpiSpeedupRatio');
+const kpiSpeedupBadge = document.getElementById('kpiSpeedupBadge');
+const kpiSpeedupDetail = document.getElementById('kpiSpeedupDetail');
+
+// KPI Card 3: Statistical QC & 95% CI
+const kpiSqcComplianceRate = document.getElementById('kpiSqcComplianceRate');
+const kpiSqcStatusText = document.getElementById('kpiSqcStatusText');
+const kpiCiDetail = document.getElementById('kpiCiDetail');
 const kpiSumT1 = document.getElementById('kpiSumT1');
 const kpiSumT2 = document.getElementById('kpiSumT2');
 const kpiAvgT1 = document.getElementById('kpiAvgT1');
 const kpiSdT1 = document.getElementById('kpiSdT1');
-const kpiExactMatch = document.getElementById('kpiExactMatch');
-const kpiAvgCer = document.getElementById('kpiAvgCer');
-const kpiOcrAcc = document.getElementById('kpiOcrAcc');
 const kpiAnomalyCount = document.getElementById('kpiAnomalyCount');
 
-const forecastEqBadge = document.getElementById('forecastEqBadge');
-const kpiMaxMinCombo = document.getElementById('kpiMaxMinCombo');
-const forecastNext1 = document.getElementById('forecastNext1');
-const forecastNext3 = document.getElementById('forecastNext3');
+// KPI Card 4: AI Accuracy & Typo Prevention
+const kpiExactMatch = document.getElementById('kpiExactMatch');
+const kpiOcrAcc = document.getElementById('kpiOcrAcc');
+const kpiErrorPrevented = document.getElementById('kpiErrorPrevented');
+const kpiOcrAccuracyPct = document.getElementById('kpiOcrAccuracyPct');
+const kpiAvgCer = document.getElementById('kpiAvgCer');
 
+// Baseline Parameters Panel
+const baselineMeanVal = document.getElementById('baselineMeanVal');
+const baselineSdVal = document.getElementById('baselineSdVal');
+const baselineCiVal = document.getElementById('baselineCiVal');
+const baselineBoundsVal = document.getElementById('baselineBoundsVal');
 const sqcBoundBadge = document.getElementById('sqcBoundBadge');
+
+// SQC Section & Counters
+const trendDirectionBadge = document.getElementById('trendDirectionBadge');
 const sqcConfirmedCount = document.getElementById('sqcConfirmedCount');
-const sqcEditedCount = document.getElementById('sqcEditedCount');
+const sqcWarningCount = document.getElementById('sqcWarningCount');
 const sqcAlertCount = document.getElementById('sqcAlertCount');
+const sqcEditedCount = document.getElementById('sqcEditedCount');
+const sqcCiNormalCount = document.getElementById('sqcCiNormalCount');
 const anomalyLogBody = document.getElementById('anomalyLogBody');
 
-const trendDirectionBadge = document.getElementById('trendDirectionBadge');
+// Audit Trail
 const dashTableBody = document.getElementById('dashTableBody');
 const auditCountLabel = document.getElementById('auditCountLabel');
 
@@ -95,11 +122,11 @@ let latestStillDataUrl = '';
 let remoteRowsCache = null;
 
 const charts = {
-  delta: null,
-  stacked: null,
-  dow: null,
-  hist: null,
-  quality: null
+  timeSavings: null,
+  ciControl: null,
+  shiftBenchmark: null,
+  histCi: null,
+  sqcSummary: null
 };
 
 const state = {
@@ -111,6 +138,13 @@ const state = {
   lastConf: null
 };
 
+// Time Savings & Productivity Constants
+const MANUAL_SEC_PER_LOG = 150; // 2.5 minutes per inspection
+const OCR_SEC_PER_LOG = 15;     // 0.25 minutes per inspection
+const SAVED_SEC_PER_LOG = 135;  // 2.25 minutes saved per inspection (90% reduction, 10x faster)
+const MANUAL_TYPO_RATE = 0.04;  // 4% typo incident rate in manual logbooks
+const TYPO_FIX_MINUTES = 20;    // 20 minutes spent troubleshooting clerical typos
+
 const STORAGE_RECORDS = 'kwh_simple_photo_records_v1';
 const STORAGE_METER = 'kwh_simple_meter_v1';
 const STORAGE_WEBHOOK = 'kwh_simple_webhook_v2';
@@ -119,7 +153,7 @@ const DEFAULT_ENDPOINT_URL = 'https://script.google.com/macros/s/AKfycbyW1rgAOu5
 const METER_MAX = 999999999.99;
 const READING_RE = /^\d{9}\.\d{2}$/;
 const CONF_MIN = 15;
-const SQC_MIN_SAMPLES = 7;
+const SQC_MIN_SAMPLES = 3;
 
 function getActiveWebhookUrl() {
   try {
@@ -152,10 +186,31 @@ if (savedMeter) {
 }
 
 let toastTimer = null;
-function showToast(msg, icon = '✅') {
+const TOAST_ICONS = {
+  success: '<svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  warning: '<svg class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  error: '<svg class="w-4 h-4 text-rose-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+  scan: '<svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  camera: '<svg class="w-4 h-4 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
+  image: '<svg class="w-4 h-4 text-sky-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
+  trash: '<svg class="w-4 h-4 text-slate-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+  download: '<svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+};
+
+function showToast(msg, type = 'success') {
   const toast = document.getElementById('toast');
-  document.getElementById('toastText').textContent = msg;
-  document.getElementById('toastIcon').textContent = icon;
+  const toastText = document.getElementById('toastText');
+  const toastIcon = document.getElementById('toastIcon');
+  if (toastText) toastText.textContent = msg;
+  if (toastIcon) {
+    if (TOAST_ICONS[type]) {
+      toastIcon.innerHTML = TOAST_ICONS[type];
+    } else if (typeof type === 'string' && type.startsWith('<')) {
+      toastIcon.innerHTML = type;
+    } else {
+      toastIcon.innerHTML = TOAST_ICONS.success;
+    }
+  }
   toast.classList.remove('hidden');
   requestAnimationFrame(() => {
     toast.classList.remove('scale-95', 'opacity-0');
@@ -174,7 +229,7 @@ async function checkWebhookHealth(silent = false) {
   if (!url) {
     webhookStatusBadge.textContent = 'ยังไม่ได้ตั้งค่าลิงก์';
     webhookStatusBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600';
-    if (!silent) showToast('วางลิงก์ที่ผู้ดูแลให้ก่อน', '⚠️');
+    if (!silent) showToast('วางลิงก์ที่ผู้ดูแลให้ก่อน', 'warning');
     return false;
   }
   webhookStatusBadge.textContent = 'กำลังตรวจสอบ...';
@@ -186,14 +241,14 @@ async function checkWebhookHealth(silent = false) {
       const sheetTag = data.sheet || 'kWh_Records_v2';
       webhookStatusBadge.textContent = `เชื่อม ${sheetTag} แล้ว (${data.count ?? 0} แถว)`;
       webhookStatusBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
-      if (!silent) showToast(`เชื่อมต่อชีต ${sheetTag} สำเร็จ (${data.count ?? 0} แถว)`, '✅');
+      if (!silent) showToast(`เชื่อมต่อชีต ${sheetTag} สำเร็จ (${data.count ?? 0} แถว)`, 'success');
       return true;
     }
     throw new Error('Invalid response');
   } catch (_) {
     webhookStatusBadge.textContent = 'เชื่อมต่อไม่ได้ (ตรวจลิงก์ /exec)';
     webhookStatusBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-100 text-rose-700';
-    if (!silent) showToast('เชื่อมต่อลิงก์ /exec ไม่ได้ กรุณาตรวจสอบสิทธิ์ Deploy', '⚠️');
+    if (!silent) showToast('เชื่อมต่อลิงก์ /exec ไม่ได้ กรุณาตรวจสอบสิทธิ์ Deploy', 'warning');
     return false;
   }
 }
@@ -201,7 +256,7 @@ async function checkWebhookHealth(silent = false) {
 saveWebhookBtn.addEventListener('click', async () => {
   const val = webhookUrlInput.value.trim();
   if (!val.startsWith('https://script.google.com/macros/s/') || !val.includes('/exec')) {
-    showToast('ลิงก์ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้าย /exec', '⚠️');
+    showToast('ลิงก์ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้าย /exec', 'warning');
     return;
   }
   localStorage.setItem(STORAGE_WEBHOOK, val);
@@ -338,21 +393,21 @@ function selectSlot(slot) {
   state.activeSlot = slot;
   state.stabilityBuffer = [];
   stabilityText.textContent = `รอจับเลขสำหรับ "ค่าที่ ${slot}" (0/${state.requiredMatches})`;
-  roiBox.classList.remove('bg-emerald-400/20');
+  roiBox.classList.remove('bg-kbs-400/20');
 
   const is1 = slot === 1;
   selectSlot1Btn.className = is1
-    ? 'px-3 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white transition'
+    ? 'px-3 py-1 rounded-lg text-xs font-bold bg-kbs-600 hover:bg-kbs-700 text-white transition'
     : 'px-3 py-1 rounded-lg text-xs font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 transition';
   selectSlot2Btn.className = !is1
-    ? 'px-3 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white transition'
+    ? 'px-3 py-1 rounded-lg text-xs font-bold bg-kbs-600 hover:bg-kbs-700 text-white transition'
     : 'px-3 py-1 rounded-lg text-xs font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 transition';
 
   slot1Card.className = is1
-    ? 'p-3 rounded-xl border-2 border-emerald-500 bg-emerald-50/40 transition space-y-2 min-w-0'
+    ? 'p-3 rounded-xl border-2 border-kbs-500 bg-kbs-50/50 transition space-y-2 min-w-0'
     : 'p-3 rounded-xl border-2 border-slate-200 bg-slate-50/60 transition space-y-2 min-w-0';
   slot2Card.className = !is1
-    ? 'p-3 rounded-xl border-2 border-emerald-500 bg-emerald-50/40 transition space-y-2 min-w-0'
+    ? 'p-3 rounded-xl border-2 border-kbs-500 bg-kbs-50/50 transition space-y-2 min-w-0'
     : 'p-3 rounded-xl border-2 border-slate-200 bg-slate-50/60 transition space-y-2 min-w-0';
 
   roiGuideText.textContent = `กำลังสแกนลง: ค่าสะสม T${slot}`;
@@ -413,7 +468,7 @@ resetSlotsBtn.addEventListener('click', () => {
   gtSlot1.value = '';
   gtSlot2.value = '';
   refreshLiveQuality();
-  showToast('ล้าง 2 ช่องแล้ว', '🧹');
+  showToast('ล้าง 2 ช่องแล้ว', 'trash');
 });
 
 function extractNumbers(rawText) {
@@ -486,7 +541,7 @@ function stopCamera() {
   if (!latestStillDataUrl) {
     cameraPlaceholder.classList.remove('hidden');
   }
-  toggleCamBtn.className = 'py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm transition';
+  toggleCamBtn.className = 'py-2.5 px-3 rounded-xl bg-kbs-600 hover:bg-kbs-500 text-white font-semibold text-xs sm:text-sm transition';
   toggleCamBtn.textContent = 'เปิดกล้องสแกน';
 }
 
@@ -500,16 +555,16 @@ function showStillImage(dataUrl) {
 async function processImageElement(imgEl, fullMode = true) {
   preprocessToCanvas(imgEl, fullMode);
   if (isOcrReady) {
-    showToast('กำลังอ่านค่าหน่วยไฟจากภาพ...', '🔍');
+    showToast('กำลังอ่านค่าหน่วยไฟจากภาพ...', 'scan');
     await runOcr(true);
   } else {
-    showToast('เตรียมภาพเรียบร้อย พิมพ์ค่าหน่วยไฟได้เลย', '🖼️');
+    showToast('เตรียมภาพเรียบร้อย พิมพ์ค่าหน่วยไฟได้เลย', 'image');
   }
 }
 
 snapPhotoBtn.addEventListener('click', async () => {
   if (!isCameraActive || !video.videoWidth || !video.videoHeight) {
-    showToast('เปิดกล้องก่อน แล้วกด "ถ่ายภาพ" ได้เลยครับ', '📷');
+    showToast('เปิดกล้องก่อน แล้วกด "ถ่ายภาพ" ได้เลยครับ', 'camera');
     return;
   }
 
@@ -527,7 +582,7 @@ snapPhotoBtn.addEventListener('click', async () => {
     await processImageElement(img, true);
   };
   img.src = stillDataUrl;
-  showToast('ถ่ายภาพหน้าจอมิเตอร์แล้ว', '📸');
+  showToast('ถ่ายภาพหน้าจอมิเตอร์แล้ว', 'camera');
 });
 
 function preprocessToCanvas(srcEl, fullMode = false) {
@@ -600,7 +655,7 @@ async function runOcr(singleShot = false) {
 
   stabilityText.textContent = `ค่าที่ ${state.activeSlot}: ${val} (${state.stabilityBuffer.length}/${state.requiredMatches})`;
   if (state.stabilityBuffer.length >= state.requiredMatches) {
-    roiBox.classList.add('bg-emerald-400/20');
+    roiBox.classList.add('bg-kbs-400/20');
     setSlotValue(state.activeSlot, val);
     if (nums.length >= 2 && state.activeSlot === 1) setSlotValue(2, nums[1]);
   }
@@ -815,7 +870,7 @@ async function retryUnsynced(showAlert = false) {
   const pendingReviews = records.filter(r => r.reviewPending === true && r.synced !== false);
 
   if (!pendingNew.length && !pendingReviews.length) {
-    if (showAlert) showToast('ไม่มีรายการค้างส่ง', '✅');
+    if (showAlert) showToast('ไม่มีรายการค้างส่ง', 'success');
     return;
   }
 
@@ -836,7 +891,7 @@ async function retryUnsynced(showAlert = false) {
   saveRecordsLocal();
   renderList();
   await checkWebhookHealth(true);
-  if (showAlert) showToast(`ซิงก์รายการค้างเรียบร้อย (${pendingNew.length + pendingReviews.length} รายการ)`, '✅');
+  if (showAlert) showToast(`ซิงก์รายการค้างเรียบร้อย (${pendingNew.length + pendingReviews.length} รายการ)`, 'success');
 }
 
 retrySyncBtn.addEventListener('click', () => retryUnsynced(true));
@@ -848,11 +903,11 @@ saveBtn.addEventListener('click', async () => {
   const gt2 = gtSlot2.value.trim();
 
   if (!v1) {
-    showToast('ต้องมีค่าที่ 1 (T1) ก่อนบันทึก', '⚠️');
+    showToast('ต้องมีค่าที่ 1 (T1) ก่อนบันทึก', 'warning');
     return;
   }
   if ((gt1 && !READING_RE.test(gt1)) || (gt2 && !READING_RE.test(gt2))) {
-    showToast('ค่าจากสมุดต้องเป็นรูปแบบ 9 หลัก จุด 2 หลัก', '⚠️');
+    showToast('ค่าจากสมุดต้องเป็นรูปแบบ 9 หลัก จุด 2 หลัก', 'warning');
     return;
   }
 
@@ -860,7 +915,7 @@ saveBtn.addEventListener('click', async () => {
   const conf1 = rawConf !== null ? Math.round(rawConf) : '';
   const qc = qcDecide(v1, v2, rawConf);
   if (qc.status === 'reject') {
-    showToast(`ไม่บันทึก: ${qc.reason}`, '⛔');
+    showToast(`ไม่บันทึก: ${qc.reason}`, 'error');
     return;
   }
 
@@ -933,7 +988,7 @@ saveBtn.addEventListener('click', async () => {
 
   showToast(
     item.synced ? `บันทึกลงชีตแล้ว [${meter}]` : 'ส่งชีตไม่สำเร็จ เก็บไว้ในเครื่องแล้ว',
-    item.synced ? '✅' : '⚠️'
+    item.synced ? 'success' : 'warning'
   );
 });
 
@@ -944,7 +999,7 @@ async function markReviewed(id) {
   if (ans === null) return;
   const corrected = ans.trim();
   if (corrected && !READING_RE.test(corrected)) {
-    showToast('รูปแบบต้องเป็น 9 หลัก จุด 2 หลัก', '⚠️');
+    showToast('รูปแบบต้องเป็น 9 หลัก จุด 2 หลัก', 'warning');
     return;
   }
   if (corrected) r.value1 = corrected;
@@ -963,7 +1018,7 @@ async function markReviewed(id) {
   }
   showToast(
     ok ? 'บันทึกการตรวจลงชีตแล้ว' : 'บันทึกในเครื่องแล้ว กดซิงก์ซ้ำได้ภายหลัง',
-    ok ? '✅' : '⚠️'
+    ok ? 'success' : 'warning'
   );
 }
 window.markReviewed = markReviewed;
@@ -1007,7 +1062,7 @@ function renderList() {
       : `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">รอซิงก์</span>`;
 
     const reviewBtn = qStatus.includes('ตรวจต่อ')
-      ? `<button type="button" onclick="markReviewed(${r.id})" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold">ตรวจแล้ว</button>`
+      ? `<button type="button" onclick="markReviewed(${r.id})" class="px-2 py-0.5 rounded bg-kbs-600 hover:bg-kbs-500 text-white text-[11px] font-semibold">ตรวจแล้ว</button>`
       : '';
 
     li.innerHTML = `
@@ -1030,7 +1085,7 @@ function renderList() {
           <p class="text-[10px] text-slate-400 font-mono truncate">${r.photoName || ''}</p>
         </div>
       </div>
-      <button type="button" onclick="removeItem(${r.id})" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0">✕</button>
+      <button type="button" onclick="removeItem(${r.id})" title="ลบรายการ" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     `;
     historyList.appendChild(li);
   });
@@ -1038,7 +1093,7 @@ function renderList() {
 
 exportCsvBtn.addEventListener('click', () => {
   if (!records.length) {
-    showToast('ไม่มีข้อมูลสำหรับส่งออก CSV', '⚠️');
+    showToast('ไม่มีข้อมูลสำหรับส่งออก CSV', 'warning');
     return;
   }
   let csv = '\uFEFFวันที่,เวลา,จุดตรวจ,ค่าที่ 1,ค่าที่ 2,สถานะการแก้ค่า,คุณภาพข้อมูล,ความมั่นใจ OCR,OCR ดิบ T1,OCR ดิบ T2,Ground truth T1,Ground truth T2,CER T1,CER T2,ชื่อไฟล์รูป\n';
@@ -1050,7 +1105,7 @@ exportCsvBtn.addEventListener('click', () => {
   link.href = URL.createObjectURL(blob);
   link.download = `meter-kwh-v2-${getDateTime().date}.csv`;
   link.click();
-  showToast('ดาวน์โหลด CSV แล้ว', '📊');
+  showToast('ดาวน์โหลด CSV แล้ว', 'download');
 });
 
 clearAllBtn.addEventListener('click', () => {
@@ -1059,7 +1114,7 @@ clearAllBtn.addEventListener('click', () => {
   localStorage.setItem(STORAGE_RECORDS, '[]');
   renderList();
   refreshLiveQuality();
-  showToast('ล้างทั้งหมดแล้ว', '🧹');
+  showToast('ล้างทั้งหมดแล้ว', 'trash');
 });
 
 toggleCamBtn.addEventListener('click', toggleCamera);
@@ -1070,10 +1125,10 @@ function setActiveTab(mode) {
   dashView.classList.toggle('hidden', !isDash);
 
   tabScanBtn.className = !isDash
-    ? 'py-2 px-3 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-sm transition'
+    ? 'py-2 px-3 rounded-lg text-xs font-bold bg-white text-kbs-700 shadow-sm transition'
     : 'py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
   tabDashBtn.className = isDash
-    ? 'py-2 px-3 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-sm transition'
+    ? 'py-2 px-3 rounded-lg text-xs font-bold bg-white text-kbs-700 shadow-sm transition'
     : 'py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
 
   if (isDash) renderDashboard(true);
@@ -1082,30 +1137,81 @@ function setActiveTab(mode) {
 tabScanBtn.addEventListener('click', () => setActiveTab('scan'));
 tabDashBtn.addEventListener('click', () => setActiveTab('dash'));
 
-function computeLinearTrend(values) {
-  const n = values.length;
-  if (n < 2) return { line: values.slice(), slope: 0, intercept: values[0] || 0 };
-  let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
-  for (let i = 0; i < n; i++) {
-    sumX += i;
-    sumY += values[i];
-    sumXY += i * values[i];
-    sumXX += i * i;
+function getRecordTimestamp(dateStr, timeStr) {
+  if (!dateStr) return 0;
+  const t = timeStr || '00:00:00';
+  const ts = Date.parse(`${dateStr}T${t}`);
+  if (!isNaN(ts)) return ts;
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length === 3) {
+    const tParts = t.split(':').map(Number);
+    const h = tParts[0] || 0;
+    const m = tParts[1] || 0;
+    const s = tParts[2] || 0;
+    return new Date(parts[0], parts[1] - 1, parts[2], h, m, s).getTime();
   }
-  const denom = n * sumXX - sumX * sumX;
-  const slope = denom === 0 ? 0 : (n * sumXY - sumX * sumY) / denom;
-  const intercept = (sumY - slope * sumX) / n;
-  const line = values.map((_, i) => Number((intercept + slope * i).toFixed(2)));
-  return { line, slope, intercept };
+  return 0;
 }
 
-function computeMeanSd(values) {
+function getShiftFromTime(timeStr) {
+  if (!timeStr) return 'DAY';
+  const hour = parseInt(String(timeStr).split(':')[0], 10);
+  if (isNaN(hour)) return 'DAY';
+  return (hour >= 8 && hour < 20) ? 'DAY' : 'NIGHT';
+}
+
+function getShiftLabel(shift) {
+  return shift === 'DAY' ? 'กะเช้า (08:00-20:00)' : 'กะดึก (20:00-08:00)';
+}
+
+function getShiftShortBadge(shift) {
+  return shift === 'DAY'
+    ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">กะเช้า</span>'
+    : '<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[10px]">กะดึก</span>';
+}
+
+function computeStatisticalBaseline(values) {
   const n = values.length;
-  if (!n) return { mean: 0, sd: 0 };
+  if (!n) {
+    return {
+      n: 0,
+      mean: 0,
+      sd: 0,
+      se: 0,
+      ciLower: 0,
+      ciUpper: 0,
+      uwl: 0,
+      lwl: 0,
+      ual: 0,
+      lal: 0
+    };
+  }
   const mean = values.reduce((a, b) => a + b, 0) / n;
-  if (n < 2) return { mean, sd: 0 };
+  if (n < 2) {
+    return {
+      n: 1,
+      mean,
+      sd: 0,
+      se: 0,
+      ciLower: Math.max(0, mean),
+      ciUpper: mean,
+      uwl: mean,
+      lwl: Math.max(0, mean),
+      ual: mean,
+      lal: Math.max(0, mean)
+    };
+  }
   const variance = values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / (n - 1);
-  return { mean, sd: Math.sqrt(variance) };
+  const sd = Math.sqrt(variance);
+  const se = sd / Math.sqrt(n);
+  const ciLower = Math.max(0, mean - 1.96 * se);
+  const ciUpper = mean + 1.96 * se;
+  const uwl = mean + 2 * sd;
+  const lwl = Math.max(0, mean - 2 * sd);
+  const ual = mean + 3 * sd;
+  const lal = Math.max(0, mean - 3 * sd);
+
+  return { n, mean, sd, se, ciLower, ciUpper, uwl, lwl, ual, lal };
 }
 
 function sortChronological(rows) {
@@ -1237,11 +1343,13 @@ async function renderDashboard(force = false) {
   const allRows = await loadDashboardRows(force);
   const meters = Array.from(new Set([DEFAULT_METER, ...allRows.map(r => r.meter || DEFAULT_METER)]));
   const prevChoice = dashMeterSelect.value || 'ALL';
-  dashMeterSelect.innerHTML = '<option value="ALL">ทุกจุดตรวจ</option>' +
+  dashMeterSelect.innerHTML = '<option value="ALL">ทุกจุดตรวจ (All Meters)</option>' +
     meters.map(m => `<option value="${m}">${m}</option>`).join('');
   if (meters.includes(prevChoice) || prevChoice === 'ALL') dashMeterSelect.value = prevChoice;
 
   const chosenMeter = dashMeterSelect.value;
+  const chosenWindow = historicalWindowSelect ? (historicalWindowSelect.value || 'ALL') : 'ALL';
+  const chosenShift = shiftFilterSelect ? (shiftFilterSelect.value || 'ALL') : 'ALL';
   const chosenDate = (dashDateFilter.value || '').trim();
 
   const sortedAll = sortChronological(allRows);
@@ -1259,37 +1367,61 @@ async function renderDashboard(force = false) {
     if (n2 !== null) prev.v2 = n2;
     lastByMeter[m] = prev;
 
-    return { ...r, meter: m, n1, n2, delta1, delta2 };
+    const shift = getShiftFromTime(r.time);
+    const ts = getRecordTimestamp(r.date, r.time);
+
+    return { ...r, meter: m, n1, n2, delta1, delta2, shift, ts };
   });
 
+  // Calculate Historical Baseline
+  const validTs = withDeltas.map(r => r.ts).filter(t => t > 0);
+  const anchorTimestamp = validTs.length ? Math.max(...validTs) : Date.now();
+
+  const baselineCandidateRows = withDeltas.filter(r => {
+    const okMeter = (chosenMeter === 'ALL' || r.meter === chosenMeter);
+    let okWindow = true;
+    if (chosenWindow !== 'ALL') {
+      const days = parseInt(chosenWindow, 10);
+      if (!isNaN(days) && r.ts > 0) {
+        const diffDays = (anchorTimestamp - r.ts) / (86400000);
+        okWindow = diffDays <= days;
+      }
+    }
+    const okShift = (chosenShift === 'ALL' || r.shift === chosenShift);
+    return okMeter && okWindow && okShift;
+  });
+
+  const baselineDeltas = baselineCandidateRows
+    .map(r => r.delta1)
+    .filter(d => d !== null && d >= 0);
+
+  const baselineStats = computeStatisticalBaseline(baselineDeltas);
+
+  // Filter records for active view
   const filtered = withDeltas.filter(r => {
-    const okMeter = chosenMeter === 'ALL' || r.meter === chosenMeter;
+    const okMeter = (chosenMeter === 'ALL' || r.meter === chosenMeter);
+    const okShift = (chosenShift === 'ALL' || r.shift === chosenShift);
     const okDate = !chosenDate || r.date === chosenDate;
-    return okMeter && okDate;
+    let okWindow = true;
+    if (chosenWindow !== 'ALL') {
+      const days = parseInt(chosenWindow, 10);
+      if (!isNaN(days) && r.ts > 0) {
+        const diffDays = (anchorTimestamp - r.ts) / (86400000);
+        okWindow = diffDays <= days;
+      }
+    }
+    return okMeter && okShift && okDate && okWindow;
   });
-
-  const positiveDeltas1 = filtered.map(r => r.delta1).filter(d => d !== null && d >= 0);
-  const { mean: avgD1, sd: sdD1 } = computeMeanSd(positiveDeltas1);
-  const upperBound = avgD1 + 2 * sdD1;
-  const lowerBound = Math.max(0, avgD1 - 2 * sdD1);
-
-  const sumD1 = positiveDeltas1.reduce((a, b) => a + b, 0);
-  const sumD2 = filtered.map(r => r.delta2).filter(d => d !== null && d >= 0).reduce((a, b) => a + b, 0);
-  const maxD1 = positiveDeltas1.length ? Math.max(...positiveDeltas1) : 0;
-  const minD1 = positiveDeltas1.length ? Math.min(...positiveDeltas1) : 0;
-
-  const uniqueDates = new Set(filtered.map(r => r.date).filter(Boolean));
-  const avgPerDay = uniqueDates.size > 0 ? sumD1 / uniqueDates.size : 0;
 
   let gtSamples = 0;
   let gtExactCount = 0;
   const cerValues = [];
 
-  let confirmedCount = 0;
-  let editedCount = 0;
+  let normalCiCount = 0;
+  let normalTolCount = 0;
+  let warningCount = 0;
   let alertCount = 0;
-  let cleanNormalCount = 0;
-  let reviewCount = 0;
+  let editedCount = 0;
   const alerts = [];
 
   const evaluated = filtered.map(r => {
@@ -1303,7 +1435,6 @@ async function renderDashboard(force = false) {
 
     const isEdited = Boolean(r.editStatus && r.editStatus !== 'ไม่แก้');
     if (isEdited) editedCount += 1;
-    else confirmedCount += 1;
 
     const v1Trim = String(r.value1 || '').trim();
     const v2Trim = String(r.value2 || '').trim();
@@ -1311,306 +1442,475 @@ async function renderDashboard(force = false) {
     const gt2Trim = String(r.groundTruth2 || '').trim();
     const qRaw = String(r.qualityStatus || '');
 
-    // เทียบเชิงตัวเลข (isSameReading) เพื่อไม่ให้ติดปัญหา Sheets ตัดศูนย์หน้า/หลัง
     const sameV1 = Boolean(v1Trim && gt1Trim && isSameReading(v1Trim, gt1Trim));
     const sameV2 = !gt2Trim || (Boolean(v2Trim) && isSameReading(v2Trim, gt2Trim));
     const isConfirmedByBook = Boolean(v1Trim && gt1Trim && sameV1 && sameV2);
     const isReviewed = qRaw.startsWith('ตรวจแล้ว') || qRaw.includes('ตรงสมุดจด') || isConfirmedByBook;
 
-    const alertReasons = [];
-    if (v1Trim && r.n1 === null) alertReasons.push('รูปแบบตัวเลขผิดปกติ');
-    if (!isReviewed && r.delta1 !== null && positiveDeltas1.length >= SQC_MIN_SAMPLES && sdD1 > 0 && r.delta1 > upperBound) {
-      alertReasons.push(`Spike Alert (> +2SD: ${r.delta1})`);
-    }
+    const d1 = r.delta1;
+    let diffFromMean = (d1 !== null && baselineStats.mean) ? Number((d1 - baselineStats.mean).toFixed(2)) : null;
 
-    const reviewReasons = [];
-    if (!isReviewed) {
-      if (r.delta1 !== null && r.delta1 < 0) reviewReasons.push(`ค่าลดลง (${r.delta1})`);
-      if ((v1Trim && gt1Trim && !isSameReading(v1Trim, gt1Trim)) || (v2Trim && gt2Trim && !isSameReading(v2Trim, gt2Trim))) {
-        reviewReasons.push('ไม่ตรงสมุดจด');
-      }
-      if (qRaw.includes('ตรวจต่อ')) reviewReasons.push('ตรวจต่อ');
-    }
+    let badgeText = 'ปกติในเกณฑ์ CI';
+    let badgeKind = 'ci';
+    let alertReason = '';
 
-    let badgeText = 'ปกติ (ผ่านเกณฑ์)';
-    let badgeKind = 'ok';
-
-    if (alertReasons.length > 0) {
-      alertCount += 1;
-      badgeText = alertReasons.join(' • ');
+    if (v1Trim && r.n1 === null) {
+      badgeText = 'รูปแบบตัวเลขผิดปกติ';
       badgeKind = 'error';
-      alerts.push({ ...r, alertText: badgeText });
-    } else if (reviewReasons.length > 0) {
-      reviewCount += 1;
-      badgeText = `รอตรวจ: ${reviewReasons.join(' • ')}`;
+      alertReason = 'รูปแบบตัวเลขผิดปกติ';
+      alertCount += 1;
+    } else if (d1 === null) {
+      badgeText = 'รอบแรก (ตั้งค่าฐาน)';
+      badgeKind = 'info';
+    } else if (d1 < 0) {
+      badgeText = `ค่าลดลง (${d1} kWh)`;
+      badgeKind = 'error';
+      alertReason = `ค่าลดลงผิดปกติ (${d1})`;
+      alertCount += 1;
+    } else if (d1 === 0) {
+      badgeText = 'มิเตอร์ไม่เดิน (0 kWh)';
       badgeKind = 'warn';
-    } else if (qRaw.startsWith('ตรวจแล้ว')) {
-      badgeText = qRaw;
-      badgeKind = 'reviewed';
-      cleanNormalCount += 1;
-    } else if (isConfirmedByBook) {
-      badgeText = 'ปกติ (ตรงสมุดจด)';
-      badgeKind = 'ok';
-      cleanNormalCount += 1;
-    } else if (isEdited) {
-      badgeText = 'แก้ไขด้วยมือ';
-      badgeKind = 'warn';
+      alertReason = 'มิเตอร์หยุดนิ่ง (0 kWh)';
+      warningCount += 1;
+    } else if (baselineStats.n >= 3 && baselineStats.sd > 0) {
+      if (d1 > baselineStats.ual) {
+        badgeText = `Spike วิกฤต (> +3σ: +${(d1 - baselineStats.mean).toFixed(1)})`;
+        badgeKind = 'error';
+        alertReason = `Spike วิกฤต (> +3σ: ${d1} kWh)`;
+        alertCount += 1;
+      } else if (d1 < baselineStats.lal) {
+        badgeText = `ต่ำวิกฤต (< -3σ: ${(d1 - baselineStats.mean).toFixed(1)})`;
+        badgeKind = 'error';
+        alertReason = `ต่ำวิกฤต (< -3σ: ${d1} kWh)`;
+        alertCount += 1;
+      } else if (d1 > baselineStats.uwl) {
+        badgeText = `เฝ้าระวัง (+2σ - +3σ: +${(d1 - baselineStats.mean).toFixed(1)})`;
+        badgeKind = 'warn';
+        alertReason = `เฝ้าระวังสูง (+2σ - +3σ: ${d1} kWh)`;
+        warningCount += 1;
+      } else if (d1 < baselineStats.lwl) {
+        badgeText = `เฝ้าระวัง (-2σ - -3σ: ${(d1 - baselineStats.mean).toFixed(1)})`;
+        badgeKind = 'warn';
+        alertReason = `เฝ้าระวังต่ำ (-2σ - -3σ: ${d1} kWh)`;
+        warningCount += 1;
+      } else if (d1 >= baselineStats.ciLower && d1 <= baselineStats.ciUpper) {
+        badgeText = isConfirmedByBook ? 'ปกติในเกณฑ์ 95% CI (ตรงสมุดจด)' : (isEdited ? 'ปกติใน 95% CI (แก้มือ)' : 'ปกติในเกณฑ์ 95% CI');
+        badgeKind = 'ci';
+        normalCiCount += 1;
+      } else {
+        badgeText = isConfirmedByBook ? 'ปกติในเกณฑ์ ±2σ (ตรงสมุดจด)' : (isEdited ? 'ปกติใน ±2σ (แก้มือ)' : 'ปกติในเกณฑ์ (±2σ)');
+        badgeKind = 'ok';
+        normalTolCount += 1;
+      }
     } else {
-      cleanNormalCount += 1;
+      badgeText = isConfirmedByBook ? 'ปกติ (ตรงสมุดจด)' : (isEdited ? 'แก้ไขด้วยมือ' : 'ปกติ (ผ่านเกณฑ์)');
+      badgeKind = isEdited ? 'warn' : 'ok';
+      normalTolCount += 1;
     }
 
-    return { ...r, isEdited, badgeText, badgeKind };
+    if (isReviewed && !alertReason) {
+      badgeKind = 'reviewed';
+    }
+
+    const item = {
+      ...r,
+      isEdited,
+      diffFromMean,
+      badgeText,
+      badgeKind,
+      alertReason,
+      timeSavedText: '+2.25 นาที'
+    };
+
+    if (alertReason || badgeKind === 'error' || badgeKind === 'warn' || isEdited) {
+      alerts.push(item);
+    }
+
+    return item;
   });
 
   const nTotal = evaluated.length;
-  const ocrAccPct = nTotal > 0 ? Math.round((confirmedCount / nTotal) * 100) : 0;
+  const positiveDeltas1 = evaluated.map(r => r.delta1).filter(d => d !== null && d >= 0);
+  const sumD1 = positiveDeltas1.reduce((a, b) => a + b, 0);
+  const sumD2 = evaluated.map(r => r.delta2).filter(d => d !== null && d >= 0).reduce((a, b) => a + b, 0);
 
-  kpiSumT1.textContent = sumD1.toFixed(2);
-  kpiSumT2.textContent = `Δ T2 รวม: ${sumD2.toFixed(2)}`;
-  kpiAvgT1.textContent = avgD1.toFixed(2);
-  kpiSdT1.textContent = `SD: ${sdD1.toFixed(2)} • เฉลี่ย/วัน: ${avgPerDay.toFixed(2)}`;
+  // Time Savings & Productivity Calculations
+  const totalSavedSeconds = nTotal * SAVED_SEC_PER_LOG;
+  const totalSavedMinutes = totalSavedSeconds / 60;
+  const totalSavedHours = totalSavedSeconds / 3600;
+  const hoursPart = Math.floor(totalSavedMinutes / 60);
+  const minsPart = Math.round(totalSavedMinutes % 60);
 
+  if (kpiTotalTimeSaved) kpiTotalTimeSaved.textContent = `${hoursPart} ชม. ${minsPart} นาที`;
+  if (kpiTotalHoursSaved) kpiTotalHoursSaved.textContent = totalSavedHours.toFixed(2);
+  if (kpiTimeSavingsBadge) kpiTimeSavingsBadge.textContent = 'ประหยัด 90%';
+  if (kpiTimeSavedDetail) kpiTimeSavedDetail.textContent = `ประหยัด 135 วิ/จุด (สะสม ${totalSavedMinutes.toFixed(1)} นาที)`;
+
+  if (kpiProductivityFactor) kpiProductivityFactor.textContent = 'เร็วขึ้น 10.0x';
+  if (kpiSpeedupRatio) kpiSpeedupRatio.textContent = '10x เร็วขึ้น';
+  if (kpiSpeedupBadge) kpiSpeedupBadge.textContent = 'OCR 15 วิ vs จดมือ 150 วิ (10 เท่า)';
+  if (kpiSpeedupDetail) kpiSpeedupDetail.textContent = 'ลดเวลาทำงานลง 2.25 นาทีต่อการตรวจ 1 จุด';
+
+  // Statistical QC Metrics
+  const inBoundsCount = normalCiCount + normalTolCount;
+  const compliancePct = nTotal > 0 ? ((inBoundsCount / nTotal) * 100).toFixed(1) : '100.0';
+  if (kpiSqcComplianceRate) kpiSqcComplianceRate.textContent = `${compliancePct}%`;
+  if (kpiSqcStatusText) kpiSqcStatusText.textContent = `ในเกณฑ์ ${inBoundsCount} จาก ${nTotal} รายการ`;
+  if (kpiCiDetail) kpiCiDetail.textContent = 'ขอบเขตเฝ้าระวัง ±2σ และวิกฤต ±3σ';
+
+  // AI Quality & Typo Prevention
   if (gtSamples > 0) {
     const exactPct = ((gtExactCount / gtSamples) * 100).toFixed(1);
     const meanCer = cerValues.length ? (cerValues.reduce((a, b) => a + b, 0) / cerValues.length).toFixed(4) : '0.0000';
-    kpiExactMatch.textContent = `${exactPct}%`;
-    kpiAvgCer.textContent = `CER เฉลี่ย: ${meanCer} (${gtSamples} ตัวอย่าง)`;
+    if (kpiExactMatch) kpiExactMatch.textContent = `${exactPct}%`;
+    if (kpiOcrAccuracyPct) kpiOcrAccuracyPct.textContent = `${exactPct}%`;
+    if (kpiAvgCer) kpiAvgCer.textContent = `CER เฉลี่ย: ${meanCer} (${gtSamples} ตัวอย่าง)`;
   } else {
-    kpiExactMatch.textContent = '-';
-    kpiAvgCer.textContent = 'CER เฉลี่ย: รอข้อมูลสมุดจด';
+    if (kpiExactMatch) kpiExactMatch.textContent = '-';
+    if (kpiOcrAccuracyPct) kpiOcrAccuracyPct.textContent = '-';
+    if (kpiAvgCer) kpiAvgCer.textContent = 'CER เฉลี่ย: รอข้อมูลสมุดจด';
   }
 
-  kpiOcrAcc.textContent = `${ocrAccPct}%`;
-  kpiAnomalyCount.textContent = `ผิดปกติ: ${alertCount} จาก ${nTotal} รายการ`;
-  kpiMaxMinCombo.textContent = positiveDeltas1.length ? `${maxD1.toFixed(2)} / ${minD1.toFixed(2)}` : '0.00 / 0.00';
+  const uneditedPct = nTotal > 0 ? Math.round(((nTotal - editedCount) / nTotal) * 100) : 0;
+  if (kpiOcrAcc) kpiOcrAcc.textContent = `ไม่ต้องแก้มือ: ${uneditedPct}%`;
 
-  sqcBoundBadge.textContent = positiveDeltas1.length >= SQC_MIN_SAMPLES
-    ? `เกณฑ์ ±2SD: [${lowerBound.toFixed(2)} , ${upperBound.toFixed(2)}]`
-    : `เกณฑ์ ±2SD: รอข้อมูล ≥ ${SQC_MIN_SAMPLES} รอบ`;
-  sqcConfirmedCount.textContent = String(confirmedCount);
-  sqcEditedCount.textContent = String(editedCount);
-  sqcAlertCount.textContent = String(alertCount);
+  const preventedTypos = Math.round(nTotal * MANUAL_TYPO_RATE);
+  const preventedMins = preventedTypos * TYPO_FIX_MINUTES;
+  const preventedHours = (preventedMins / 60).toFixed(1);
+  if (kpiErrorPrevented) {
+    kpiErrorPrevented.textContent = `ป้องกันพิมพ์ผิด (4% typo): ~${preventedTypos} จุด (${preventedHours} ชม.)`;
+  }
 
+  // Backward-compatible elements
+  if (kpiSumT1) kpiSumT1.textContent = sumD1.toFixed(2);
+  if (kpiSumT2) kpiSumT2.textContent = `Δ T2 รวม: ${sumD2.toFixed(2)}`;
+  if (kpiAvgT1) kpiAvgT1.textContent = baselineStats.mean.toFixed(2);
+  if (kpiSdT1) kpiSdT1.textContent = `SD: ${baselineStats.sd.toFixed(2)}`;
+  if (kpiAnomalyCount) kpiAnomalyCount.textContent = `${alertCount} รายการ`;
+
+  // Baseline Parameters Panel
+  if (baselineMeanVal) baselineMeanVal.textContent = baselineStats.n > 0 ? `${baselineStats.mean.toFixed(2)} kWh` : '- kWh';
+  if (baselineSdVal) baselineSdVal.textContent = baselineStats.n > 1 ? `σ: ${baselineStats.sd.toFixed(2)} • SE: ${baselineStats.se.toFixed(2)}` : 'σ: - • SE: -';
+  if (baselineCiVal) baselineCiVal.textContent = baselineStats.n > 1 ? `[${baselineStats.ciLower.toFixed(2)} , ${baselineStats.ciUpper.toFixed(2)}]` : '[- , -]';
+  if (baselineBoundsVal) baselineBoundsVal.textContent = baselineStats.n > 1 ? `W: [${baselineStats.lwl.toFixed(2)}, ${baselineStats.uwl.toFixed(2)}] • A: [${baselineStats.lal.toFixed(2)}, ${baselineStats.ual.toFixed(2)}]` : 'W: ±2σ • A: ±3σ';
+  if (sqcBoundBadge) {
+    sqcBoundBadge.textContent = baselineStats.n >= 3
+      ? `เกณฑ์ ±2σ / ±3σ: [${baselineStats.lwl.toFixed(2)} , ${baselineStats.uwl.toFixed(2)}]`
+      : 'เกณฑ์ ±2σ / ±3σ: รอข้อมูล ≥ 3 รอบ';
+  }
+
+  // SQC Counters
+  if (sqcConfirmedCount) sqcConfirmedCount.textContent = String(normalCiCount + normalTolCount);
+  if (sqcCiNormalCount) sqcCiNormalCount.textContent = String(normalCiCount);
+  if (sqcWarningCount) sqcWarningCount.textContent = String(warningCount);
+  if (sqcAlertCount) sqcAlertCount.textContent = String(alertCount);
+  if (sqcEditedCount) sqcEditedCount.textContent = String(editedCount);
+
+  // Status Badge
+  if (trendDirectionBadge) {
+    if (alertCount > 0) {
+      trendDirectionBadge.textContent = `พบจุดวิกฤต/ผิดปกติ (${alertCount} รายการ)`;
+      trendDirectionBadge.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800';
+    } else if (warningCount > 0) {
+      trendDirectionBadge.textContent = `พบจุดเฝ้าระวัง (${warningCount} รายการ)`;
+      trendDirectionBadge.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800';
+    } else {
+      trendDirectionBadge.textContent = 'สถานะควบคุม: ปกติ (In Control)';
+      trendDirectionBadge.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800';
+    }
+  }
+
+  // Anomaly Log Table
   if (!alerts.length) {
-    anomalyLogBody.innerHTML = '<tr><td colspan="6" class="py-3 text-center text-slate-400">ไม่พบรายการผิดปกติในตัวกรองปัจจุบัน</td></tr>';
+    anomalyLogBody.innerHTML = '<tr><td colspan="9" class="py-3 text-center text-slate-400">ไม่พบรายการผิดปกติหรือการแก้ไขในตัวกรองปัจจุบัน</td></tr>';
   } else {
     anomalyLogBody.innerHTML = [...alerts].reverse().slice(0, 20).map(a => {
       const dStr = a.delta1 === null ? '-' : (a.delta1 >= 0 ? `+${a.delta1}` : `${a.delta1}`);
+      const baseStr = baselineStats.mean > 0 ? baselineStats.mean.toFixed(2) : '-';
+      const diffStr = a.diffFromMean === null ? '-' : (a.diffFromMean >= 0 ? `+${a.diffFromMean}` : `${a.diffFromMean}`);
+      const bCls = a.badgeKind === 'error'
+        ? 'bg-rose-100 text-rose-700'
+        : (a.badgeKind === 'warn' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
       return `
         <tr>
-          <td class="py-1.5 pr-2 font-mono whitespace-nowrap">${a.date || ''} ${a.time || ''}</td>
-          <td class="py-1.5 px-2 font-bold">${a.meter}</td>
-          <td class="py-1.5 px-2 font-mono">${a.value1 || '-'}</td>
-          <td class="py-1.5 px-2 font-mono text-rose-700 font-bold">${dStr}</td>
-          <td class="py-1.5 px-2">${a.editStatus || 'ไม่แก้'}</td>
-          <td class="py-1.5 pl-2"><span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">${a.alertText}</span></td>
+          <td class="py-2 pr-2 font-mono whitespace-nowrap">${a.date || ''} ${a.time || ''}</td>
+          <td class="py-2 px-2">${getShiftShortBadge(a.shift)}</td>
+          <td class="py-2 px-2 font-bold">${a.meter}</td>
+          <td class="py-2 px-2 font-mono">${a.value1 || '-'}</td>
+          <td class="py-2 px-2 font-mono text-rose-700 font-bold">${dStr}</td>
+          <td class="py-2 px-2 font-mono text-slate-600">${baseStr}</td>
+          <td class="py-2 px-2 font-mono font-bold ${a.diffFromMean && a.diffFromMean < 0 ? 'text-amber-700' : 'text-rose-700'}">${diffStr}</td>
+          <td class="py-2 px-2"><span class="px-1.5 py-0.5 rounded font-semibold ${bCls}">${a.badgeText}</span></td>
+          <td class="py-2 pl-2 font-mono text-emerald-700 font-bold">${a.timeSavedText}</td>
         </tr>
       `;
     }).join('');
   }
 
+  // Audit Trail Table
   auditCountLabel.textContent = `${nTotal} รายการ`;
   const tableRows = [...evaluated].reverse().slice(0, 30);
   if (!tableRows.length) {
-    dashTableBody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>';
+    dashTableBody.innerHTML = '<tr><td colspan="10" class="py-4 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>';
   } else {
     dashTableBody.innerHTML = tableRows.map(r => {
       const dStr = r.delta1 === null ? '-' : (r.delta1 >= 0 ? `+${r.delta1}` : `${r.delta1}`);
       const dCls = r.delta1 === null ? 'text-slate-400' : (r.delta1 < 0 ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold');
+      const baseStr = baselineStats.mean > 0 ? baselineStats.mean.toFixed(2) : '-';
+      const diffStr = r.diffFromMean === null ? '-' : (r.diffFromMean >= 0 ? `+${r.diffFromMean}` : `${r.diffFromMean}`);
       const bCls = r.badgeKind === 'error'
         ? 'bg-rose-100 text-rose-700'
         : (r.badgeKind === 'warn' ? 'bg-amber-100 text-amber-800'
-          : (r.badgeKind === 'reviewed' ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'));
+          : (r.badgeKind === 'reviewed' ? 'bg-sky-100 text-sky-700'
+            : (r.badgeKind === 'ci' ? 'bg-emerald-100 text-emerald-800 font-bold' : 'bg-slate-100 text-slate-700')));
       const linkHtml = r.photoUrl
-        ? `<a href="${r.photoUrl}" target="_blank" rel="noopener" class="text-emerald-700 underline font-semibold">ดูรูป</a>`
+        ? `<a href="${r.photoUrl}" target="_blank" rel="noopener" class="text-kbs-700 underline font-semibold">ดูรูป</a>`
         : `<span class="text-slate-400">-</span>`;
       return `
         <tr>
           <td class="py-2 pr-2 font-mono whitespace-nowrap">${r.date || ''} ${r.time || ''}</td>
+          <td class="py-2 px-2">${getShiftShortBadge(r.shift)}</td>
           <td class="py-2 px-2 font-bold">${r.meter}</td>
           <td class="py-2 px-2 font-mono">${r.value1 || '-'}</td>
           <td class="py-2 px-2 font-mono ${dCls}">${dStr}</td>
-          <td class="py-2 px-2 font-mono">${r.value2 || '-'}</td>
+          <td class="py-2 px-2 font-mono text-slate-600">${baseStr}</td>
+          <td class="py-2 px-2 font-mono ${r.diffFromMean && r.diffFromMean < 0 ? 'text-blue-700' : 'text-slate-700'}">${diffStr}</td>
           <td class="py-2 px-2"><span class="px-1.5 py-0.5 rounded font-semibold ${bCls}">${r.badgeText}</span></td>
+          <td class="py-2 px-2 font-mono text-emerald-700 font-bold">${r.timeSavedText}</td>
           <td class="py-2 pl-2">${linkHtml}</td>
         </tr>
       `;
     }).join('');
   }
 
-  const seriesRows = evaluated.filter(r => r.delta1 !== null).slice(-25);
-  const deltaVals = seriesRows.map(r => r.delta1);
-  const { line: trendLine, slope, intercept } = computeLinearTrend(deltaVals);
-  const meanLine = deltaVals.map(() => Number(avgD1.toFixed(2)));
-  const uclLine = deltaVals.map(() => Number(upperBound.toFixed(2)));
-  const lclLine = deltaVals.map(() => Number(lowerBound.toFixed(2)));
+  // 1. Chart 1: timeSavingsChartCanvas (Grouped Bar Manual vs OCR + Cumulative Line)
+  const savingsSample = evaluated.slice(-15);
+  const savingsLabels = savingsSample.map((r, i) => `${r.date || ''} ${r.time || ''}`.trim() || `จุดที่ ${i + 1}`);
+  let cumMinutes = 0;
+  const cumHoursData = savingsSample.map(() => {
+    cumMinutes += 2.25;
+    return Number((cumMinutes / 60).toFixed(2));
+  });
 
-  if (deltaVals.length < 2) {
-    trendDirectionBadge.textContent = 'รอข้อมูลผลต่างอย่างน้อย 2 รอบ';
-    trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600';
-    forecastEqBadge.textContent = 'สมการ: รอข้อมูล ≥ 2 รอบ';
-    forecastNext1.textContent = '- kWh';
-    forecastNext3.textContent = '- kWh';
-  } else {
-    const sign = slope >= 0 ? '+' : '-';
-    forecastEqBadge.textContent = `ŷ = ${intercept.toFixed(2)} ${sign} ${Math.abs(slope).toFixed(2)}t`;
-    const nextIdx = deltaVals.length;
-    const f1 = Math.max(0, intercept + slope * nextIdx);
-    const f2 = Math.max(0, intercept + slope * (nextIdx + 1));
-    const f3 = Math.max(0, intercept + slope * (nextIdx + 2));
-    forecastNext1.textContent = `${f1.toFixed(2)} kWh`;
-    forecastNext3.textContent = `${(f1 + f2 + f3).toFixed(2)} kWh`;
-
-    if (slope > 0.05) {
-      trendDirectionBadge.textContent = `แนวโน้มเพิ่มขึ้น (+${slope.toFixed(2)} / รอบ)`;
-      trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800';
-    } else if (slope < -0.05) {
-      trendDirectionBadge.textContent = `แนวโน้มลดลง (${slope.toFixed(2)} / รอบ)`;
-      trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800';
-    } else {
-      trendDirectionBadge.textContent = `แนวโน้มทรงตัว (${slope.toFixed(2)} / รอบ)`;
-      trendDirectionBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800';
-    }
-  }
-
-  renderChart('delta', 'deltaChartCanvas', {
-    type: 'line',
+  renderChart('timeSavings', 'timeSavingsChartCanvas', {
     data: {
-      labels: seriesRows.map(r => `${r.date || ''} ${r.time || ''}`.trim()),
+      labels: savingsLabels,
       datasets: [
         {
-          label: 'Δ ค่าที่ 1 (kWh)',
-          data: deltaVals,
-          borderColor: '#0098DB',
-          backgroundColor: 'rgba(0, 152, 219, 0.14)',
-          tension: 0.25,
-          fill: true
+          type: 'bar',
+          label: 'เวลาจดมือแบบเดิม (Manual: 2.5 นาที)',
+          data: savingsLabels.map(() => 2.5),
+          backgroundColor: 'rgba(239, 68, 68, 0.75)',
+          borderRadius: 4,
+          yAxisID: 'y'
         },
         {
-          label: 'เส้นแนวโน้ม (Linear Trend)',
-          data: trendLine,
-          borderColor: '#2563eb',
-          borderDash: [6, 4],
-          pointRadius: 0,
+          type: 'bar',
+          label: 'เวลาระบบ AI OCR (OCR: 0.25 นาที / 15 วิ)',
+          data: savingsLabels.map(() => 0.25),
+          backgroundColor: 'rgba(16, 185, 129, 0.85)',
+          borderRadius: 4,
+          yAxisID: 'y'
+        },
+        {
+          type: 'line',
+          label: 'สะสมเวลาที่ประหยัดได้ (ชั่วโมง)',
+          data: cumHoursData,
+          borderColor: '#0284c7',
+          backgroundColor: 'rgba(2, 132, 199, 0.1)',
+          tension: 0.25,
+          borderWidth: 2.5,
+          pointRadius: 3,
+          fill: true,
+          yAxisID: 'y1'
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: { display: false } },
+        y: {
+          beginAtZero: true,
+          title: { display: true, text: 'เวลาต่อรอบ (นาที)' }
+        },
+        y1: {
+          beginAtZero: true,
+          position: 'right',
+          grid: { drawOnChartArea: false },
+          title: { display: true, text: 'ชั่วโมงสะสมที่ประหยัดได้ (ชม.)' }
+        }
+      }
+    }
+  });
+
+  // 2. Chart 2: ciControlChartCanvas (Shewhart Control Chart & 95% Confidence Interval Band)
+  const seriesRows = evaluated.filter(r => r.delta1 !== null).slice(-25);
+  const deltaVals = seriesRows.map(r => r.delta1);
+  const controlLabels = seriesRows.map(r => `${r.date || ''} ${r.time || ''}`.trim());
+  const meanVal = Number(baselineStats.mean.toFixed(2));
+  const ciUpperVal = Number(baselineStats.ciUpper.toFixed(2));
+  const ciLowerVal = Number(baselineStats.ciLower.toFixed(2));
+  const uwlVal = Number(baselineStats.uwl.toFixed(2));
+  const lwlVal = Number(baselineStats.lwl.toFixed(2));
+  const ualVal = Number(baselineStats.ual.toFixed(2));
+  const lalVal = Number(baselineStats.lal.toFixed(2));
+
+  renderChart('ciControl', 'ciControlChartCanvas', {
+    type: 'line',
+    data: {
+      labels: controlLabels,
+      datasets: [
+        {
+          label: 'Δ ค่าที่ 1 จริง (kWh)',
+          data: deltaVals,
+          borderColor: '#0098DB',
+          backgroundColor: 'rgba(0, 152, 219, 0.15)',
+          tension: 0.2,
+          pointRadius: 4,
           fill: false
         },
         {
-          label: 'ค่าเฉลี่ย (Mean)',
-          data: meanLine,
+          label: `Mean μ (${meanVal})`,
+          data: controlLabels.map(() => meanVal),
+          borderColor: '#059669',
+          borderDash: [5, 4],
+          pointRadius: 0,
+          borderWidth: 2,
+          fill: false
+        },
+        {
+          label: `95% CI Upper (${ciUpperVal})`,
+          data: controlLabels.map(() => ciUpperVal),
           borderColor: '#10b981',
           borderDash: [3, 3],
           pointRadius: 0,
           fill: false
         },
         {
-          label: 'UCL (+2SD)',
-          data: uclLine,
-          borderColor: '#e11d48',
-          borderDash: [4, 4],
+          label: `95% CI Lower (${ciLowerVal})`,
+          data: controlLabels.map(() => ciLowerVal),
+          borderColor: '#10b981',
+          borderDash: [3, 3],
           pointRadius: 0,
-          fill: false
+          fill: '-1',
+          backgroundColor: 'rgba(16, 185, 129, 0.12)'
         },
         {
-          label: 'LCL (-2SD)',
-          data: lclLine,
+          label: `Warning Limit UWL +2σ (${uwlVal})`,
+          data: controlLabels.map(() => uwlVal),
           borderColor: '#f59e0b',
-          borderDash: [4, 4],
+          borderDash: [6, 4],
           pointRadius: 0,
           fill: false
-        }
-      ]
-    },
-    options: { responsive: true, maintainAspectRatio: false }
-  });
-
-  const byDate = {};
-  evaluated.forEach(r => {
-    if (!r.date) return;
-    if (!byDate[r.date]) byDate[r.date] = { d1: 0, d2: 0 };
-    if (r.delta1 !== null && r.delta1 >= 0) byDate[r.date].d1 += r.delta1;
-    if (r.delta2 !== null && r.delta2 >= 0) byDate[r.date].d2 += r.delta2;
-  });
-  const dateLabels = Object.keys(byDate).sort().slice(-14);
-
-  renderChart('stacked', 'stackedT1T2Canvas', {
-    type: 'bar',
-    data: {
-      labels: dateLabels,
-      datasets: [
-        {
-          label: 'Δ ค่าที่ 1 (T1)',
-          data: dateLabels.map(d => Number(byDate[d].d1.toFixed(2))),
-          backgroundColor: '#0098DB'
         },
         {
-          label: 'Δ ค่าที่ 2 (T2)',
-          data: dateLabels.map(d => Number(byDate[d].d2.toFixed(2))),
-          backgroundColor: '#00557A'
+          label: `Warning Limit LWL -2σ (${lwlVal})`,
+          data: controlLabels.map(() => lwlVal),
+          borderColor: '#f59e0b',
+          borderDash: [6, 4],
+          pointRadius: 0,
+          fill: false
+        },
+        {
+          label: `Action Limit UAL +3σ (${ualVal})`,
+          data: controlLabels.map(() => ualVal),
+          borderColor: '#e11d48',
+          borderDash: [8, 4],
+          pointRadius: 0,
+          fill: false
+        },
+        {
+          label: `Action Limit LAL -3σ (${lalVal})`,
+          data: controlLabels.map(() => lalVal),
+          borderColor: '#e11d48',
+          borderDash: [8, 4],
+          pointRadius: 0,
+          fill: false
         }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
-    }
-  });
-
-  const dowOrder = [1, 2, 3, 4, 5, 6, 0];
-  const dowLabels = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
-  const dowBuckets = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
-  evaluated.forEach(r => {
-    if (!r.date || r.delta1 === null || r.delta1 < 0) return;
-    const parts = r.date.split('-').map(Number);
-    if (parts.length === 3) {
-      const dtObj = new Date(parts[0], parts[1] - 1, parts[2]);
-      if (!Number.isNaN(dtObj.getTime())) {
-        dowBuckets[dtObj.getDay()].push(r.delta1);
+      scales: {
+        y: {
+          beginAtZero: false,
+          title: { display: true, text: 'หน่วยไฟ Δ T1 (kWh)' }
+        }
       }
     }
   });
-  const dowAvgs = dowOrder.map(idx => {
-    const arr = dowBuckets[idx];
-    if (!arr.length) return 0;
-    return Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2));
-  });
 
-  renderChart('dow', 'dowChartCanvas', {
+  // 3. Chart 3: shiftBenchmarkCanvas (Day shift vs Night shift vs Historical Benchmark)
+  const dayRecords = evaluated.filter(r => r.shift === 'DAY' && r.delta1 !== null && r.delta1 >= 0);
+  const nightRecords = evaluated.filter(r => r.shift === 'NIGHT' && r.delta1 !== null && r.delta1 >= 0);
+  const dayAvg = dayRecords.length ? (dayRecords.reduce((a, b) => a + b.delta1, 0) / dayRecords.length) : 0;
+  const nightAvg = nightRecords.length ? (nightRecords.reduce((a, b) => a + b.delta1, 0) / nightRecords.length) : 0;
+  const benchmarkMean = baselineStats.mean;
+
+  renderChart('shiftBenchmark', 'shiftBenchmarkCanvas', {
     type: 'bar',
     data: {
-      labels: dowLabels,
+      labels: [
+        `กะเช้า 08:00-20:00 (${dayRecords.length} จุด)`,
+        `กะดึก 20:00-08:00 (${nightRecords.length} จุด)`,
+        'ค่าเฉลี่ยฐาน (Benchmark μ)'
+      ],
       datasets: [{
-        label: 'เฉลี่ย Δ ค่าที่ 1 (kWh)',
-        data: dowAvgs,
-        backgroundColor: '#6366f1',
-        borderRadius: 6
+        label: 'หน่วยไฟเฉลี่ยต่อรอบ (kWh)',
+        data: [
+          Number(dayAvg.toFixed(2)),
+          Number(nightAvg.toFixed(2)),
+          Number(benchmarkMean.toFixed(2))
+        ],
+        backgroundColor: ['#f59e0b', '#3b82f6', '#10b981'],
+        borderRadius: 8
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } }
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: { display: true, text: 'kWh เฉลี่ย' }
+        }
+      }
     }
   });
 
+  // 4. Chart 4: histCiCanvas (Histogram with 95% CI zone highlighted)
   const binsCount = 6;
   let histLabels = ['-'];
   let histCounts = [0];
+  let histColors = ['#0ea5e9'];
+
   if (positiveDeltas1.length > 0) {
     const hMin = Math.min(...positiveDeltas1);
     const hMax = Math.max(...positiveDeltas1);
     if (hMax === hMin) {
-      histLabels = [`${hMin.toFixed(1)}`];
+      histLabels = [`${hMin.toFixed(1)} kWh`];
       histCounts = [positiveDeltas1.length];
+      histColors = ['#10b981'];
     } else {
       const step = (hMax - hMin) / binsCount;
       histLabels = [];
       histCounts = Array(binsCount).fill(0);
+      histColors = [];
       for (let b = 0; b < binsCount; b++) {
         const lo = hMin + b * step;
         const hi = lo + step;
-        histLabels.push(`${lo.toFixed(1)}-${hi.toFixed(1)}`);
+        const mid = (lo + hi) / 2;
+        const isInCi = (baselineStats.n >= 2 && mid >= baselineStats.ciLower && mid <= baselineStats.ciUpper);
+        const isInTol = (baselineStats.n >= 2 && mid >= baselineStats.lwl && mid <= baselineStats.uwl);
+
+        histLabels.push(isInCi ? `${lo.toFixed(1)}-${hi.toFixed(1)} (CI)` : `${lo.toFixed(1)}-${hi.toFixed(1)}`);
+        histColors.push(isInCi ? '#10b981' : (isInTol ? '#0ea5e9' : '#f59e0b'));
       }
       positiveDeltas1.forEach(val => {
         const idx = Math.min(binsCount - 1, Math.floor((val - hMin) / step));
@@ -1619,46 +1919,72 @@ async function renderDashboard(force = false) {
     }
   }
 
-  renderChart('hist', 'histChartCanvas', {
+  renderChart('histCi', 'histCiCanvas', {
     type: 'bar',
     data: {
       labels: histLabels,
       datasets: [{
-        label: 'ความถี่ (รอบ)',
+        label: 'ความถี่ (จำนวนรอบ)',
         data: histCounts,
-        backgroundColor: '#0ea5e9',
+        backgroundColor: histColors,
         borderRadius: 6
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { precision: 0 },
+          title: { display: true, text: 'จำนวนรอบ' }
+        }
+      }
     }
   });
 
-  renderChart('quality', 'qualityChartCanvas', {
+  // 5. Chart 5: sqcSummaryCanvas (QC Classification Status Breakdown)
+  renderChart('sqcSummary', 'sqcSummaryCanvas', {
     type: 'bar',
     data: {
-      labels: ['ผ่านเกณฑ์', 'แก้ไขด้วยมือ', 'รอตรวจ', 'ผิดปกติ (Alert)'],
+      labels: [
+        'ปกติในเกณฑ์ 95% CI',
+        'ปกติในเกณฑ์ (±2σ)',
+        'เฝ้าระวัง (2σ - 3σ)',
+        'วิกฤต/ผิดปกติ (>3σ / ลดลง)',
+        'แก้ไขด้วยมือ (Manual)'
+      ],
       datasets: [{
-        label: 'จำนวนรายการ',
-        data: [cleanNormalCount, editedCount, reviewCount, alertCount],
-        backgroundColor: ['#10b981', '#f59e0b', '#facc15', '#e11d48'],
-        borderRadius: 8
+        label: 'จำนวนรอบ',
+        data: [normalCiCount, normalTolCount, warningCount, alertCount, editedCount],
+        backgroundColor: ['#10b981', '#06b6d4', '#f59e0b', '#e11d48', '#8b5cf6'],
+        borderRadius: 6
       }]
     },
     options: {
+      indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          ticks: { precision: 0 },
+          title: { display: true, text: 'จำนวนรายการ' }
+        }
+      }
     }
   });
 }
 
 dashMeterSelect.addEventListener('change', () => renderDashboard(false));
+if (historicalWindowSelect) historicalWindowSelect.addEventListener('change', () => renderDashboard(false));
+if (shiftFilterSelect) shiftFilterSelect.addEventListener('change', () => renderDashboard(false));
 dashDateFilter.addEventListener('change', () => renderDashboard(false));
 clearDashDateBtn.addEventListener('click', () => {
   dashDateFilter.value = '';

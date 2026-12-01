@@ -1,19 +1,24 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ระบบจัดเก็บข้อมูลมิเตอร์ OCR & วิเคราะห์คุณภาพข้อมูลและอนุกรมเวลา</title>
+  <title>ระบบจัดเก็บข้อมูลมิเตอร์ OCR & วิเคราะห์คุณภาพเชิงสถิติ (SQC) และการประหยัดเวลา (Time Savings)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            emerald: {
+            kbs: {
               50: '#EBF8FD', 100: '#D2EFFA', 200: '#A6DFF5', 300: '#6FCBEE',
               400: '#33B3E4', 500: '#0098DB', 600: '#0083BD', 700: '#006A99',
               800: '#00557A', 900: '#004263', 950: '#002A40'
+            },
+            emerald: {
+              50: '#ecfdf5', 100: '#d1fae5', 200: '#a7f3d0', 300: '#6ee7b7',
+              400: '#34d399', 500: '#10b981', 600: '#059669', 700: '#047857',
+              800: '#065f46', 900: '#064e3b', 950: '#022c22'
             }
           }
         }
@@ -23,35 +28,35 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
-<body class="min-h-screen flex flex-col items-center pb-14 bg-slate-50 text-slate-800">
+<body class="min-h-screen flex flex-col items-center pb-14 bg-slate-50 text-slate-800 font-sans">
 
-  <!-- แถบแจ้งเตือน -->
+  <!-- แถบแจ้งเตือน Toast -->
   <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden transition-all duration-300 transform scale-95 opacity-0 max-w-[92vw]">
     <div class="px-4 py-2.5 rounded-full shadow-lg text-sm font-medium flex items-center gap-2 bg-slate-900 text-white">
-      <span id="toastIcon">✅</span>
+      <span id="toastIcon" class="flex items-center justify-center shrink-0"><svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
       <span id="toastText">แจ้งเตือน</span>
     </div>
   </div>
 
   <!-- ส่วนหัว + แถบสลับหน้า -->
-  <header class="w-full max-w-3xl bg-white border-t-4 border-t-emerald-600 border-b border-slate-200 px-4 pt-3 pb-2.5 sticky top-0 z-30 shadow-sm space-y-2.5">
+  <header class="w-full max-w-4xl bg-white border-t-4 border-t-kbs-600 border-b border-slate-200 px-4 pt-3 pb-2.5 sticky top-0 z-30 shadow-sm space-y-2.5">
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-       <div class="flex items-center gap-2 shrink-0">
-  <img id="kbsLogoImg" src="KBS_SUGAR_LOGO_V3-A.jpg" alt="KBS Sugar" class="h-9 w-auto rounded"
-    onerror="if(!this.dataset.t){this.dataset.t=1;this.src='KBS_SUGAR_LOGO_V3-A.JPG';}else if(this.dataset.t==1){this.dataset.t=2;this.src='KBS_SUGAR_LOGO_V3-A.png';}else if(this.dataset.t==2){this.dataset.t=3;this.src='KBS_SUGAR_LOGO_V3-A.jpeg';}else{this.style.display='none';document.getElementById('kbsFallbackSvg').classList.remove('hidden');}" />
-  <svg id="kbsFallbackSvg" class="hidden h-9 w-auto" viewBox="0 0 210 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="KBS Sugar">
-    <path d="M8 8H30V32L48 14C52 10 58 10 62 14C58 26 48 34 34 36C48 40 58 50 62 64H38C35 52 28 44 18 42V64H8V8Z" fill="#0098DB"/>
-    <text x="72" y="42" fill="#0098DB" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="38">KBS</text>
-    <text x="74" y="64" fill="#0098DB" font-family="Inter, Arial, sans-serif" font-weight="600" font-size="18" letter-spacing="5">SUGAR</text>
-  </svg>
-</div>
+        <div class="flex items-center gap-2 shrink-0">
+          <img id="kbsLogoImg" src="KBS_SUGAR_LOGO_V3-A.jpg" alt="KBS Sugar" class="h-9 w-auto rounded"
+            onerror="if(!this.dataset.t){this.dataset.t=1;this.src='KBS_SUGAR_LOGO_V3-A.JPG';}else if(this.dataset.t==1){this.dataset.t=2;this.src='KBS_SUGAR_LOGO_V3-A.png';}else if(this.dataset.t==2){this.dataset.t=3;this.src='KBS_SUGAR_LOGO_V3-A.jpeg';}else{this.style.display='none';document.getElementById('kbsFallbackSvg').classList.remove('hidden');}" />
+          <svg id="kbsFallbackSvg" class="hidden h-9 w-auto" viewBox="0 0 210 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="KBS Sugar">
+            <path d="M8 8H30V32L48 14C52 10 58 10 62 14C58 26 48 34 34 36C48 40 58 50 62 64H38C35 52 28 44 18 42V64H8V8Z" fill="#0098DB"/>
+            <text x="72" y="42" fill="#0098DB" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="38">KBS</text>
+            <text x="74" y="64" fill="#0098DB" font-family="Inter, Arial, sans-serif" font-weight="600" font-size="18" letter-spacing="5">SUGAR</text>
+          </svg>
+        </div>
         <div class="truncate">
           <h1 class="text-sm sm:text-base font-bold text-slate-800 leading-tight truncate">ระบบจัดเก็บข้อมูลมิเตอร์ OCR</h1>
-          <p class="text-[11px] text-emerald-600 font-medium truncate">OCR • คัดกรองคุณภาพข้อมูล (SQC) • แนวโน้มอนุกรมเวลา</p>
+          <p class="text-[11px] text-kbs-600 font-medium truncate">OCR • คัดกรองคุณภาพเชิงสถิติ (SQC & 95% CI) • ติดตามการประหยัดเวลา (Time Savings)</p>
         </div>
       </div>
 
@@ -62,16 +67,16 @@
     </div>
 
     <nav class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-      <button id="tabScanBtn" type="button" class="py-2 px-3 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-sm transition">
+      <button id="tabScanBtn" type="button" class="py-2 px-3 rounded-lg text-xs font-bold bg-white text-kbs-700 shadow-sm transition">
         1. สแกน & บันทึก
       </button>
       <button id="tabDashBtn" type="button" class="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
-        2. คุณภาพข้อมูล & อนุกรมเวลา
+        2. คุณภาพเชิงสถิติ (SQC) & การประหยัดเวลา (Time Savings)
       </button>
     </nav>
   </header>
 
-  <main class="w-full max-w-3xl px-4 pt-3.5 space-y-3.5">
+  <main class="w-full max-w-4xl px-4 pt-3.5 space-y-3.5">
 
     <!-- แถบตั้งค่าและตรวจสถานะ Google Sheets -->
     <section class="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-sm space-y-2 max-w-2xl mx-auto">
@@ -81,10 +86,10 @@
       </div>
       <div class="flex flex-col sm:flex-row gap-1.5">
         <input id="webhookUrlInput" type="url" placeholder="วางลิงก์ https://script.google.com/macros/s/.../exec"
-          class="flex-1 min-w-0 text-xs font-mono px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-700 focus:border-emerald-500 focus:bg-white focus:outline-none" />
+          class="flex-1 min-w-0 text-xs font-mono px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-700 focus:border-kbs-500 focus:bg-white focus:outline-none" />
         <div class="flex gap-1.5 shrink-0">
           <button id="saveWebhookBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition">บันทึกลิงก์</button>
-          <button id="testWebhookBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition">ทดสอบ</button>
+          <button id="testWebhookBtn" type="button" class="px-3 py-1.5 rounded-lg bg-kbs-50 hover:bg-kbs-100 text-kbs-700 border border-kbs-200 text-xs font-semibold transition">ทดสอบ</button>
         </div>
       </div>
     </section>
@@ -108,20 +113,20 @@
         <div class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
           <label for="meterPointSelect" class="text-xs font-bold text-slate-700 shrink-0">จุดตรวจ / มิเตอร์:</label>
           <div class="flex-1 flex gap-1.5 min-w-0">
-            <select id="meterPointSelect" class="min-w-0 flex-1 text-xs font-semibold px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none">
+            <select id="meterPointSelect" class="min-w-0 flex-1 text-xs font-semibold px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-300 text-slate-800 focus:border-kbs-500 focus:bg-white focus:outline-none">
               <option value="M01">M01 - มิเตอร์ที่ 1</option>
               <option value="SWG-F07-DPM75">SWG-F07-DPM75 - SENTRON PAC3220</option>
               <option value="M02">M02 - มิเตอร์ที่ 2</option>
               <option value="M03">M03 - มิเตอร์ที่ 3</option>
               <option value="CUSTOM">กำหนดรหัสเอง...</option>
             </select>
-            <input id="customMeterInput" type="text" placeholder="รหัสจุดตรวจ" class="hidden w-32 text-xs font-semibold px-2.5 py-2 rounded-lg bg-white border border-emerald-400 text-slate-800 focus:outline-none uppercase" />
+            <input id="customMeterInput" type="text" placeholder="รหัสจุดตรวจ" class="hidden w-32 text-xs font-semibold px-2.5 py-2 rounded-lg bg-white border border-kbs-400 text-slate-800 focus:outline-none uppercase" />
           </div>
         </div>
 
         <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500">
           <span class="shrink-0">ชื่อไฟล์ภาพหลักฐาน:</span>
-          <code id="fileNamePreview" class="font-mono font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded truncate">-</code>
+          <code id="fileNamePreview" class="font-mono font-semibold text-kbs-700 bg-kbs-50 px-2 py-0.5 rounded truncate">-</code>
         </div>
       </section>
 
@@ -139,11 +144,11 @@
             <div class="w-full flex-1 bg-black/60"></div>
             <div class="w-full flex items-center justify-center h-14">
               <div class="flex-1 h-full bg-black/60"></div>
-              <div id="roiBox" class="relative w-[86%] h-full border-2 border-emerald-400 rounded-lg transition-colors"></div>
+              <div id="roiBox" class="relative w-[86%] h-full border-2 border-kbs-400 rounded-lg transition-colors"></div>
               <div class="flex-1 h-full bg-black/60"></div>
             </div>
             <div class="w-full flex-1 bg-black/60 flex flex-col items-center pt-2.5 px-3 text-center">
-              <span id="roiGuideText" class="text-[11px] text-white/95 bg-emerald-950/80 border border-emerald-500/40 px-3 py-1 rounded-full">
+              <span id="roiGuideText" class="text-[11px] text-white/95 bg-slate-900/90 border border-kbs-500/40 px-3 py-1 rounded-full">
                 กำลังสแกนลง: ค่าสะสม T1
               </span>
             </div>
@@ -151,12 +156,12 @@
         </div>
 
         <div id="cameraErrorBox" class="hidden bg-amber-950/90 border-t border-amber-700/50 px-4 py-3 text-xs text-amber-200 space-y-1">
-          <p class="font-semibold text-amber-300">⚠️ เปิดกล้องไม่ได้</p>
+          <p class="font-semibold text-amber-300 flex items-center gap-1.5"><svg class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>เปิดกล้องไม่ได้</span></p>
           <p id="cameraErrorDetail">ตรวจสอบสิทธิ์กล้องหรือเปิดผ่าน HTTPS หรือกด "คลังรูป" ด้านล่างครับ</p>
         </div>
 
         <div class="p-3 bg-slate-900 grid grid-cols-3 gap-2">
-          <button id="toggleCamBtn" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm transition">
+          <button id="toggleCamBtn" type="button" class="py-2.5 px-3 rounded-xl bg-kbs-600 hover:bg-kbs-500 text-white font-semibold text-xs sm:text-sm transition">
             เปิดกล้องสแกน
           </button>
           <button id="snapPhotoBtn" type="button" class="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-sm transition">
@@ -185,17 +190,17 @@
           <span class="text-[11px] text-slate-500">ตรวจสอบคุณภาพข้อมูลอัตโนมัติ</span>
         </div>
 
-        <div id="slot1Card" class="p-3 rounded-xl border-2 border-emerald-500 bg-emerald-50/40 transition space-y-2 min-w-0">
+        <div id="slot1Card" class="p-3 rounded-xl border-2 border-kbs-500 bg-kbs-50/40 transition space-y-2 min-w-0">
           <div class="flex items-center justify-between gap-2">
-            <button id="selectSlot1Btn" type="button" class="px-3 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white transition">
+            <button id="selectSlot1Btn" type="button" class="px-3 py-1 rounded-lg text-xs font-bold bg-kbs-600 text-white transition">
               ● อ่านลง: ค่าที่ 1 (T1)
             </button>
             <span id="slot1EditTag" class="text-[11px] font-medium text-slate-400">ยังไม่แก้</span>
           </div>
           <div class="relative flex items-center gap-1.5 min-w-0">
-            <input id="valueSlot1" type="text" inputmode="decimal" placeholder="005961559.60" class="min-w-0 flex-1 text-lg sm:text-2xl font-bold tracking-wider py-2 px-3 pr-8 rounded-lg bg-white border border-slate-300 focus:border-emerald-500 focus:outline-none text-slate-900 font-mono" />
+            <input id="valueSlot1" type="text" inputmode="decimal" placeholder="005961559.60" class="min-w-0 flex-1 text-lg sm:text-2xl font-bold tracking-wider py-2 px-3 pr-8 rounded-lg bg-white border border-slate-300 focus:border-kbs-500 focus:outline-none text-slate-900 font-mono" />
             <span class="text-xs font-bold text-slate-500 shrink-0">kWh</span>
-            <button id="clearSlot1Btn" type="button" title="ล้างค่าที่ 1" class="absolute right-10 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-rose-500">✕</button>
+            <button id="clearSlot1Btn" type="button" title="ล้างค่าที่ 1" class="absolute right-10 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-rose-500 rounded-md hover:bg-slate-100 transition"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
           </div>
         </div>
 
@@ -207,9 +212,9 @@
             <span id="slot2EditTag" class="text-[11px] font-medium text-slate-400">ยังไม่แก้</span>
           </div>
           <div class="relative flex items-center gap-1.5 min-w-0">
-            <input id="valueSlot2" type="text" inputmode="decimal" placeholder="000000000.00" class="min-w-0 flex-1 text-lg sm:text-2xl font-bold tracking-wider py-2 px-3 pr-8 rounded-lg bg-white border border-slate-300 focus:border-emerald-500 focus:outline-none text-slate-900 font-mono" />
+            <input id="valueSlot2" type="text" inputmode="decimal" placeholder="000000000.00" class="min-w-0 flex-1 text-lg sm:text-2xl font-bold tracking-wider py-2 px-3 pr-8 rounded-lg bg-white border border-slate-300 focus:border-kbs-500 focus:outline-none text-slate-900 font-mono" />
             <span class="text-xs font-bold text-slate-500 shrink-0">kWh</span>
-            <button id="clearSlot2Btn" type="button" title="ล้างค่าที่ 2" class="absolute right-10 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-rose-500">✕</button>
+            <button id="clearSlot2Btn" type="button" title="ล้างค่าที่ 2" class="absolute right-10 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-rose-500 rounded-md hover:bg-slate-100 transition"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
           </div>
         </div>
 
@@ -229,7 +234,7 @@
         </div>
 
         <div class="grid grid-cols-3 gap-2 pt-0.5">
-          <button id="saveBtn" type="button" class="col-span-2 py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm transition">
+          <button id="saveBtn" type="button" class="col-span-2 py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm transition shadow-sm">
             บันทึกค่าหน่วยไฟ + แคปภาพ
           </button>
           <button id="resetSlotsBtn" type="button" class="py-3 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition">
@@ -248,7 +253,7 @@
             <button id="retrySyncBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold transition">
               ซิงก์ค้าง
             </button>
-            <button id="exportCsvBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+            <button id="exportCsvBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-kbs-600 hover:bg-kbs-500 text-white text-xs font-semibold transition">
               โหลด CSV
             </button>
             <button id="clearAllBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-semibold transition">
@@ -266,183 +271,399 @@
     </div>
 
     <!-- ===================================== -->
-    <!-- หน้า 2: คุณภาพข้อมูล & แนวโน้มอนุกรมเวลา -->
+    <!-- หน้า 2: คุณภาพเชิงสถิติ (SQC) & การประหยัดเวลา (Time Savings) -->
     <!-- ===================================== -->
     <div id="dashView" class="hidden space-y-3.5">
-      <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
-        <div class="min-w-0">
-          <h2 class="text-sm font-bold text-slate-800">วิเคราะห์คุณภาพข้อมูล (SQC) & แนวโน้มอนุกรมเวลา</h2>
-          <p id="dashSourceLabel" class="text-[11px] text-slate-500 truncate">ซิงก์ข้อมูลอัตโนมัติกับฐานข้อมูลหลัก</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <select id="dashMeterSelect" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-800">
-            <option value="ALL">ทุกจุดตรวจ</option>
-          </select>
-          <input id="dashDateFilter" type="date" title="กรองตามวันที่" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-800" />
-          <button id="clearDashDateBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
-            ทุกวัน
-          </button>
-          <button id="refreshDashBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
-            รีเฟรช
-          </button>
-        </div>
-      </section>
 
-      <!-- KPI หลัก 4 การ์ด -->
-      <section class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
-          <p class="text-[11px] text-slate-500">หน่วยใช้ไฟรวม Δ T1 (kWh)</p>
-          <p id="kpiSumT1" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 font-mono">0.00</p>
-          <p id="kpiSumT2" class="text-[11px] text-blue-700 font-semibold mt-0.5 font-mono">Δ T2 รวม: 0.00</p>
+      <!-- แถบตัวกรองและควบคุมข้อมูล Dashboard -->
+      <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <h2 class="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
+              <span class="inline-block w-2.5 h-2.5 rounded-full bg-kbs-500"></span>
+              วิเคราะห์คุณภาพเชิงสถิติ (SQC) & ติดตามการประหยัดเวลา (Time Savings)
+            </h2>
+            <p id="dashSourceLabel" class="text-[11px] text-slate-500 truncate mt-0.5">
+              ฐานข้อมูลย้อนหลัง • ขอบเขตควบคุม Shewhart & 95% CI • ประสิทธิภาพลดเวลาทำงาน
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="refreshDashBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-kbs-600 hover:bg-kbs-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+              <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              <span>รีเฟรชข้อมูล</span>
+            </button>
+          </div>
         </div>
-        <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
-          <p class="text-[11px] text-slate-500">เฉลี่ยต่อรอบ / วัน (Δ T1)</p>
-          <p id="kpiAvgT1" class="text-lg sm:text-xl font-bold text-emerald-700 mt-0.5 font-mono">0.00</p>
-          <p id="kpiSdT1" class="text-[11px] text-slate-500 mt-0.5 font-mono">SD: 0.00 • เฉลี่ย/วัน: 0.00</p>
-        </div>
-        <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
-          <p class="text-[11px] text-slate-500">ความแม่นยำ OCR (เทียบสมุด)</p>
-          <p id="kpiExactMatch" class="text-lg sm:text-xl font-bold text-indigo-700 mt-0.5 font-mono">-</p>
-          <p id="kpiAvgCer" class="text-[11px] text-slate-500 mt-0.5 font-mono">CER เฉลี่ย: - (0 ตัวอย่าง)</p>
-        </div>
-        <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
-          <p class="text-[11px] text-slate-500">สัดส่วนไม่ต้องแก้มือ</p>
-          <p id="kpiOcrAcc" class="text-lg sm:text-xl font-bold text-amber-700 mt-0.5 font-mono">0%</p>
-          <p id="kpiAnomalyCount" class="text-[11px] text-rose-600 font-semibold mt-0.5">ผิดปกติ: 0 จาก 0 รายการ</p>
-        </div>
-      </section>
 
-      <!-- แผงพยากรณ์แนวโน้มอนุกรมเวลา & สมการถดถอย -->
-      <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- แผงตัวกรอง Baseline Window & Shift Filter -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 pt-2 border-t border-slate-100">
           <div>
-            <h3 class="text-xs font-bold text-slate-800">พยากรณ์แนวโน้มการใช้ไฟฟ้า (Linear Trend Forecast)</h3>
-            <p class="text-[11px] text-slate-500">คำนวณจากสมการถดถอยเชิงเส้นของอนุกรมเวลา Δ T1</p>
+            <label for="dashMeterSelect" class="block text-[11px] font-bold text-slate-600 mb-1">จุดตรวจ / มิเตอร์:</label>
+            <select id="dashMeterSelect" class="w-full text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-800 focus:outline-none focus:border-kbs-500">
+              <option value="ALL">ทุกจุดตรวจ (All Meters)</option>
+            </select>
           </div>
-          <span id="forecastEqBadge" class="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">สมการ: รอข้อมูล ≥ 2 รอบ</span>
-        </div>
-        <div class="grid grid-cols-3 gap-2 text-center">
-          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-            <p class="text-[10px] text-slate-500 font-semibold">สูงสุด / ต่ำสุด (Max / Min)</p>
-            <p id="kpiMaxMinCombo" class="text-xs sm:text-sm font-bold text-slate-800 font-mono mt-0.5">0.00 / 0.00</p>
+
+          <div>
+            <label for="historicalWindowSelect" class="block text-[11px] font-bold text-slate-600 mb-1">กรอบฐานข้อมูลย้อนหลัง (Baseline):</label>
+            <select id="historicalWindowSelect" class="w-full text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-800 focus:outline-none focus:border-kbs-500">
+              <option value="30">ย้อนหลัง 30 วัน (1 เดือน)</option>
+              <option value="90">ย้อนหลัง 90 วัน (3 เดือน)</option>
+              <option value="180">ย้อนหลัง 180 วัน (6 เดือน)</option>
+              <option value="ALL" selected>ข้อมูลทั้งหมด (All Time)</option>
+            </select>
           </div>
-          <div class="p-2.5 rounded-xl bg-sky-50 border border-sky-200">
-            <p class="text-[10px] text-sky-700 font-semibold">พยากรณ์รอบถัดไป (t+1)</p>
-            <p id="forecastNext1" class="text-sm sm:text-base font-bold text-sky-900 font-mono mt-0.5">- kWh</p>
+
+          <div>
+            <label for="shiftFilterSelect" class="block text-[11px] font-bold text-slate-600 mb-1">กะเวลาทำงาน (Operating Shift):</label>
+            <select id="shiftFilterSelect" class="w-full text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-800 focus:outline-none focus:border-kbs-500">
+              <option value="ALL" selected>ทุกกะเวลา (All Shifts)</option>
+              <option value="DAY">กะเช้า (08:00 - 20:00)</option>
+              <option value="NIGHT">กะดึก (20:00 - 08:00)</option>
+            </select>
           </div>
-          <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
-            <p class="text-[10px] text-indigo-700 font-semibold">คาดการณ์รวม 3 รอบหน้า</p>
-            <p id="forecastNext3" class="text-sm sm:text-base font-bold text-indigo-900 font-mono mt-0.5">- kWh</p>
+
+          <div>
+            <label for="dashDateFilter" class="block text-[11px] font-bold text-slate-600 mb-1">เจาะจงวันที่บันทึก:</label>
+            <div class="flex gap-1.5">
+              <input id="dashDateFilter" type="date" title="กรองตามวันที่" class="w-full min-w-0 text-xs font-semibold px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-800 focus:outline-none focus:border-kbs-500" />
+              <button id="clearDashDateBtn" type="button" title="ดูทุกวัน" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition shrink-0">
+                ทั้งหมด
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- ส่วนที่ 1: SQC & Anomaly Log -->
+      <!-- KPI หลัก 4 การ์ด (Time Savings & Productivity & SQC & AI Accuracy) -->
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <!-- Card 1: เวลาที่ประหยัดได้รวม (Total Time Saved) -->
+        <div class="kpi-card kpi-card-kbs bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm relative overflow-hidden flex flex-col justify-between">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-kbs-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span>เวลาที่ประหยัดได้รวม</span>
+              </span>
+              <span id="kpiTimeSavingsBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-kbs-100 text-emerald-800">
+                ประหยัด 90%
+              </span>
+            </div>
+            <p id="kpiTotalTimeSaved" class="text-xl sm:text-2xl font-bold text-slate-900 font-mono tracking-tight">
+              0 ชม. 0 นาที
+            </p>
+            <span id="kpiTotalHoursSaved" class="hidden">0.00</span>
+          </div>
+          <div class="pt-2 border-t border-slate-100 mt-2 space-y-0.5">
+            <p id="kpiTimeSavedDetail" class="text-[11px] text-kbs-700 font-semibold truncate">
+              ประหยัด 135 วิ/จุด (สะสม 0 นาที)
+            </p>
+            <p class="text-[10px] text-slate-400">อิงเกณฑ์จดมือ 150 วิ vs สแกน OCR 15 วิ</p>
+          </div>
+        </div>
+
+        <!-- Card 2: ประสิทธิภาพและความเร็วการทำงาน (Work Efficiency & Speed) -->
+        <div class="kpi-card kpi-card-speed bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm relative overflow-hidden flex flex-col justify-between">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-sky-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>ประสิทธิภาพ & ความเร็ว</span>
+              </span>
+              <span id="kpiSpeedupRatio" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">
+                10x เร็วขึ้น
+              </span>
+            </div>
+            <p id="kpiProductivityFactor" class="text-xl sm:text-2xl font-bold text-sky-700 font-mono tracking-tight">
+              เร็วขึ้น 10.0x
+            </p>
+          </div>
+          <div class="pt-2 border-t border-slate-100 mt-2 space-y-0.5">
+            <p id="kpiSpeedupBadge" class="text-[11px] text-sky-800 font-semibold truncate">
+              OCR 15 วิ vs จดมือ 150 วิ (10 เท่า)
+            </p>
+            <p id="kpiSpeedupDetail" class="text-[10px] text-slate-400">ลดเวลาทำงานลง 2.25 นาทีต่อการตรวจ 1 จุด</p>
+          </div>
+        </div>
+
+        <!-- Card 3: การควบคุมเชิงสถิติ (Statistical QC & 95% CI Status) -->
+        <div class="kpi-card kpi-card-sqc bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm relative overflow-hidden flex flex-col justify-between">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-indigo-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                <span>การควบคุมเชิงสถิติ</span>
+              </span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                95% CI & Shewhart
+              </span>
+            </div>
+            <p id="kpiSqcComplianceRate" class="text-xl sm:text-2xl font-bold text-indigo-700 font-mono tracking-tight">
+              100%
+            </p>
+            <!-- Backward compatibility elements -->
+            <span id="kpiSumT1" class="hidden">0.00</span>
+            <span id="kpiSumT2" class="hidden">0.00</span>
+            <span id="kpiAvgT1" class="hidden">0.00</span>
+            <span id="kpiSdT1" class="hidden">0.00</span>
+            <span id="kpiAnomalyCount" class="hidden">0</span>
+          </div>
+          <div class="pt-2 border-t border-slate-100 mt-2 space-y-0.5">
+            <p id="kpiSqcStatusText" class="text-[11px] text-indigo-800 font-semibold truncate">
+              ในเกณฑ์ 0 จาก 0 รายการ
+            </p>
+            <p id="kpiCiDetail" class="text-[10px] text-slate-400">ขอบเขตเฝ้าระวัง ±2σ และวิกฤต ±3σ</p>
+          </div>
+        </div>
+
+        <!-- Card 4: คุณภาพข้อมูล AI (Exact Match % และ สัดส่วนไม่ต้องแก้มือ %) -->
+        <div class="kpi-card kpi-card-accuracy bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm relative overflow-hidden flex flex-col justify-between">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-kbs-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+                <span>คุณภาพข้อมูล AI</span>
+              </span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-kbs-100 text-emerald-800">
+                Auto-Validation
+              </span>
+            </div>
+            <p id="kpiExactMatch" class="text-xl sm:text-2xl font-bold text-emerald-800 font-mono tracking-tight">
+              -
+            </p>
+            <span id="kpiOcrAccuracyPct" class="hidden">-</span>
+            <span id="kpiAvgCer" class="hidden">-</span>
+          </div>
+          <div class="pt-2 border-t border-slate-100 mt-2 space-y-0.5">
+            <p id="kpiOcrAcc" class="text-[11px] text-kbs-700 font-semibold truncate">
+              ไม่ต้องแก้มือ: 0%
+            </p>
+            <p id="kpiErrorPrevented" class="text-[10px] text-slate-400 truncate">
+              ป้องกันพิมพ์ผิด (4% typo): ~0 จุด (0 ชม.)
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- แผงพารามิเตอร์ฐานข้อมูลเชิงสถิติ (Historical Baseline & Statistical Parameters) -->
       <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-xs font-bold text-slate-800">1. คุณภาพข้อมูล OCR & ประวัติความผิดปกติ (Correction / Anomaly Log)</h3>
-            <p class="text-[11px] text-slate-500">ตรวจจับค่าไม่ตรงสมุดจด, ความมั่นใจ OCR ต่ำ, การแก้ไขด้วยมือ, Monotonicity และ Spike เกิน ±2SD</p>
+            <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-kbs-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+              <span>พารามิเตอร์ฐานข้อมูลเชิงสถิติ (Historical Baseline & Statistical Parameters)</span>
+            </h3>
+            <p class="text-[11px] text-slate-500">
+              คำนวณจากประวัติการใช้งานจริงตามกรอบเวลา (Mean μ, Standard Deviation σ, Standard Error SE และ 95% Confidence Interval)
+            </p>
           </div>
-          <span id="sqcBoundBadge" class="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">เกณฑ์ ±2SD: รอข้อมูล</span>
+          <span id="sqcBoundBadge" class="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+            เกณฑ์ ±2σ / ±3σ: กำลังคำนวณ...
+          </span>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 text-center">
-          <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-            <p class="text-[10px] text-emerald-700 font-semibold">ผ่านเกณฑ์ (ไม่แก้มือ)</p>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-center">
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="text-[10px] text-slate-500 font-semibold">ค่าเฉลี่ยฐาน (Historical Mean μ)</p>
+            <p id="baselineMeanVal" class="text-xs sm:text-sm font-bold text-slate-800 font-mono mt-0.5">- kWh</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">จุดอ้างอิงกลางของกระบวนการ</p>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="text-[10px] text-slate-500 font-semibold">ส่วนเบี่ยงเบน (SD σ / SE)</p>
+            <p id="baselineSdVal" class="text-xs sm:text-sm font-bold text-slate-800 font-mono mt-0.5">σ: - • SE: -</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">ระดับความแปรปรวนของข้อมูล</p>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-kbs-50 border border-kbs-200">
+            <p class="text-[10px] text-emerald-800 font-semibold">ช่วงความเชื่อมั่น 95% CI ของ Mean</p>
+            <p id="baselineCiVal" class="text-xs sm:text-sm font-bold text-emerald-900 font-mono mt-0.5">[- , -]</p>
+            <p class="text-[10px] text-kbs-700 mt-0.5">ช่วง CI = μ ± 1.96 × SE</p>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+            <p class="text-[10px] text-amber-800 font-semibold">ขอบเขต Shewhart (Warning / Action)</p>
+            <p id="baselineBoundsVal" class="text-xs sm:text-sm font-bold text-amber-900 font-mono mt-0.5">W: ±2σ • A: ±3σ</p>
+            <p class="text-[10px] text-amber-700 mt-0.5">เกณฑ์เฝ้าระวัง & วิกฤตโรงงาน</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ส่วนที่ 1: การควบคุมคุณภาพเชิงสถิติ & รายการความผิดปกติ (SQC & Anomaly Log) -->
+      <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-bold text-slate-800">1. การควบคุมคุณภาพเชิงสถิติ & ประวัติความผิดปกติ (SQC & Anomaly Log)</h3>
+            <p class="text-[11px] text-slate-500">ตรวจจับค่าหลุดขอบเขต Shewhart (±2σ Warning, ±3σ Action), ค่าลดลงผิดปกติ (Negative Drop), และมิเตอร์หยุดนิ่ง (Stuck)</p>
+          </div>
+          <span id="trendDirectionBadge" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600">
+            สถานะควบคุม: ปกติ
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <div class="p-2.5 rounded-xl bg-kbs-50 border border-kbs-200">
+            <p class="text-[10px] text-kbs-700 font-semibold">ปกติในเกณฑ์ (In CI / Normal)</p>
             <p id="sqcConfirmedCount" class="text-base font-bold text-emerald-800 font-mono">0</p>
+            <span id="sqcCiNormalCount" class="hidden">0</span>
           </div>
           <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-            <p class="text-[10px] text-amber-800 font-semibold">แก้ไขด้วยมือ (Manual Edit)</p>
-            <p id="sqcEditedCount" class="text-base font-bold text-amber-900 font-mono">0</p>
+            <p class="text-[10px] text-amber-800 font-semibold">เฝ้าระวัง 2σ - 3σ (Warning Limit)</p>
+            <p id="sqcWarningCount" class="text-base font-bold text-amber-900 font-mono">0</p>
           </div>
           <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200">
-            <p class="text-[10px] text-rose-700 font-semibold">แจ้งเตือนความผิดปกติ</p>
+            <p class="text-[10px] text-rose-700 font-semibold">วิกฤต & ผิดปกติ (Action / Outlier)</p>
             <p id="sqcAlertCount" class="text-base font-bold text-rose-800 font-mono">0</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
+            <p class="text-[10px] text-slate-700 font-semibold">แก้ไขด้วยมือ (Manual Edit)</p>
+            <p id="sqcEditedCount" class="text-base font-bold text-slate-800 font-mono">0</p>
           </div>
         </div>
 
-        <div class="overflow-x-auto max-h-52">
+        <div class="overflow-x-auto max-h-56">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
-              <tr class="border-b border-slate-200 text-slate-500">
-                <th class="py-1.5 pr-2">วันที่/เวลา</th>
-                <th class="py-1.5 px-2">จุดตรวจ</th>
-                <th class="py-1.5 px-2">ค่าที่ 1</th>
-                <th class="py-1.5 px-2">Δ T1</th>
-                <th class="py-1.5 px-2">การแก้ค่า</th>
-                <th class="py-1.5 pl-2">สาเหตุที่แจ้งเตือน</th>
+              <tr class="border-b border-slate-200 text-slate-500 bg-slate-50/50">
+                <th class="py-2 pr-2">วันที่/เวลา</th>
+                <th class="py-2 px-2">กะ</th>
+                <th class="py-2 px-2">จุดตรวจ</th>
+                <th class="py-2 px-2">ค่าที่ 1</th>
+                <th class="py-2 px-2">Δ T1</th>
+                <th class="py-2 px-2">ค่าฐาน (Mean)</th>
+                <th class="py-2 px-2">ผลต่าง</th>
+                <th class="py-2 px-2">สถานะ SQC</th>
+                <th class="py-2 pl-2">เวลาประหยัด</th>
               </tr>
             </thead>
             <tbody id="anomalyLogBody" class="divide-y divide-slate-100">
-              <tr><td colspan="6" class="py-3 text-center text-slate-400">ไม่พบรายการผิดปกติหรือการแก้ไข</td></tr>
+              <tr><td colspan="9" class="py-3 text-center text-slate-400">ไม่พบรายการผิดปกติหรือการแก้ไข</td></tr>
             </tbody>
           </table>
         </div>
       </section>
 
-      <!-- ส่วนที่ 2 & 3: กราฟอนุกรมเวลา + Control Chart + กราฟวิเคราะห์ 4 มุมมอง -->
+      <!-- ส่วนที่ 2: กราฟวิเคราะห์ 5 มุมมอง (5 Dashboard Charts) -->
       <section class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+
+        <!-- Chart 1: timeSavingsChartCanvas (Grouped Bar: Manual vs OCR + Line: Cumulative Time Saved) -->
         <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2 md:col-span-2">
           <div class="flex flex-wrap items-center justify-between gap-1">
-            <h3 class="text-xs font-bold text-slate-800">แผนภูมิควบคุมอนุกรมเวลา (Δ T1), เส้นแนวโน้ม & ขอบเขตควบคุม (±2SD)</h3>
-            <span id="trendDirectionBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">รอข้อมูลอย่างน้อย 2 จุด</span>
+            <div>
+              <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-kbs-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span>เปรียบเทียบเวลาทำงาน: ระบบ AI OCR vs จดมือแบบเดิม & เวลาสะสมที่ประหยัดได้ (Time Savings)</span>
+              </h3>
+              <p class="text-[11px] text-slate-500">
+                แท่งคู่เปรียบเทียบเวลาที่ใช้จริงต่อจุด (OCR 15 วิ vs จดมือ 150 วิ) พร้อมเส้นสะสมเวลาที่ประหยัดได้ (ชั่วโมง)
+              </p>
+            </div>
           </div>
-          <div class="h-60">
-            <canvas id="deltaChartCanvas"></canvas>
-          </div>
-        </div>
-
-        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
-          <h3 class="text-xs font-bold text-slate-800">สัดส่วน Δ ค่าที่ 1 vs Δ ค่าที่ 2 (Stacked Bar)</h3>
-          <div class="h-52">
-            <canvas id="stackedT1T2Canvas"></canvas>
-          </div>
-        </div>
-
-        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
-          <h3 class="text-xs font-bold text-slate-800">พฤติกรรมรายวันในสัปดาห์ (จ.–อา. เฉลี่ย Δ T1)</h3>
-          <div class="h-52">
-            <canvas id="dowChartCanvas"></canvas>
+          <div class="h-64 sm:h-72">
+            <canvas id="timeSavingsChartCanvas"></canvas>
           </div>
         </div>
 
-        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
-          <h3 class="text-xs font-bold text-slate-800">การกระจายตัวของ Δ ค่าที่ 1 (Histogram)</h3>
-          <div class="h-48">
-            <canvas id="histChartCanvas"></canvas>
+        <!-- Chart 2: ciControlChartCanvas (Shewhart Control Chart & 95% Confidence Interval Band) -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2 md:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <div>
+              <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-kbs-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                <span>แผนภูมิควบคุม Shewhart & แถบช่วงความเชื่อมั่น 95% Confidence Interval (Δ T1)</span>
+              </h3>
+              <p class="text-[11px] text-slate-500">
+                เทียบค่าจริงแต่ละรอบกับ Historical Mean (μ), แถบช่วง 95% CI, เส้นเฝ้าระวัง Warning (±2σ), และเส้นปฏิบัติการ Action (±3σ)
+              </p>
+            </div>
+          </div>
+          <div class="h-64 sm:h-72">
+            <canvas id="ciControlChartCanvas"></canvas>
           </div>
         </div>
 
+        <!-- Chart 3: shiftBenchmarkCanvas (Day shift vs Night shift vs Historical Benchmark) -->
         <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
-          <h3 class="text-xs font-bold text-slate-800">สรุปคุณภาพข้อมูล (ปกติไม่แก้ vs แก้ไข vs ผิดปกติ)</h3>
-          <div class="h-48">
-            <canvas id="qualityChartCanvas"></canvas>
+          <div class="flex items-center justify-between gap-1">
+            <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-sky-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+              <span>เปรียบเทียบการใช้ไฟฟ้าแยกตามกะทำงาน (Operating Shift Benchmark)</span>
+            </h3>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            กะเช้า (08:00 - 20:00) vs กะดึก (20:00 - 08:00) เทียบกับ Historical Benchmark
+          </p>
+          <div class="h-56">
+            <canvas id="shiftBenchmarkCanvas"></canvas>
           </div>
         </div>
+
+        <!-- Chart 4: histCiCanvas (Histogram distribution with 95% CI zone) -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
+          <div class="flex items-center justify-between gap-1">
+            <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-kbs-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span>การกระจายตัวของปริมาณการใช้ไฟฟ้า & ช่วง 95% CI (Histogram)</span>
+            </h3>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            ฮิสโตแกรมความถี่การใช้ไฟฟ้า (Δ T1) พร้อมเส้นแบ่งช่วง 95% Confidence Range
+          </p>
+          <div class="h-56">
+            <canvas id="histCiCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- Chart 5: sqcSummaryCanvas (QC Classification Status Breakdown) -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2 md:col-span-2">
+          <div class="flex items-center justify-between gap-1">
+            <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-indigo-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>สรุปสัดส่วนสถานะการควบคุมคุณภาพเชิงสถิติ (Statistical Quality Control Summary)</span>
+            </h3>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            สัดส่วนรายการปกติในเกณฑ์ CI, เฝ้าระวัง (Warning 2σ-3σ), วิกฤต (Action >3σ), ค่าลดลง, และการแก้ไขด้วยมือ
+          </p>
+          <div class="h-56">
+            <canvas id="sqcSummaryCanvas"></canvas>
+          </div>
+        </div>
+
       </section>
 
-      <!-- ส่วนที่ 4: Audit Trail -->
+      <!-- ส่วนที่ 4: ตารางตรวจสอบย้อนหลัง & รูปหลักฐาน (Audit Trail) -->
       <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs font-bold text-slate-800">4. ตารางตรวจสอบย้อนหลัง & รูปหลักฐาน (Audit Trail)</h3>
-          <span id="auditCountLabel" class="text-[11px] text-slate-500">0 รายการ</span>
+          <div>
+            <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-kbs-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/></svg>
+              <span>4. ตารางตรวจสอบย้อนหลัง & รูปหลักฐาน (Audit Trail with Historical Baseline & QC Flag)</span>
+            </h3>
+            <p class="text-[11px] text-slate-500">
+              บันทึกทุกรอบการตรวจ พร้อมการคำนวณเปรียบเทียบค่าฐานย้อนหลัง, กะทำงาน, และเวลาที่ประหยัดได้
+            </p>
+          </div>
+          <span id="auditCountLabel" class="text-[11px] text-slate-500 font-semibold bg-slate-100 px-2 py-0.5 rounded">0 รายการ</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
-              <tr class="border-b border-slate-200 text-slate-500">
-                <th class="py-2 pr-2">วันที่/เวลา</th>
-                <th class="py-2 px-2">จุดตรวจ</th>
-                <th class="py-2 px-2">ค่าที่ 1</th>
-                <th class="py-2 px-2">Δ T1</th>
-                <th class="py-2 px-2">ค่าที่ 2</th>
-                <th class="py-2 px-2">สถานะ/คุณภาพ</th>
-                <th class="py-2 pl-2">รูป</th>
+              <tr class="border-b border-slate-200 text-slate-500 bg-slate-50/50">
+                <th class="py-2.5 pr-2">วันที่/เวลา</th>
+                <th class="py-2.5 px-2">กะ</th>
+                <th class="py-2.5 px-2">จุดตรวจ</th>
+                <th class="py-2.5 px-2">ค่าที่ 1</th>
+                <th class="py-2.5 px-2">Δ T1</th>
+                <th class="py-2.5 px-2">ค่าฐาน (Mean)</th>
+                <th class="py-2.5 px-2">ผลต่าง</th>
+                <th class="py-2.5 px-2">สถานะ SQC</th>
+                <th class="py-2.5 px-2">เวลาประหยัด</th>
+                <th class="py-2.5 pl-2">รูป</th>
               </tr>
             </thead>
             <tbody id="dashTableBody" class="divide-y divide-slate-100">
-              <tr><td colspan="7" class="py-4 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>
+              <tr><td colspan="10" class="py-4 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>
             </tbody>
           </table>
         </div>
@@ -452,6 +673,6 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>
